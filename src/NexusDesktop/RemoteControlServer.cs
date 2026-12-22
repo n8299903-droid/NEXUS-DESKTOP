@@ -24,7 +24,10 @@ public sealed class RemoteControlServer : IDisposable
         .Where(n => n.OperationalStatus == OperationalStatus.Up)
         .SelectMany(n => n.GetIPProperties().UnicastAddresses)
         .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address))
-        .Select(a => a.Address.ToString()).FirstOrDefault() ?? "IP не найден";
+        .Select(a => a.Address)
+        .OrderByDescending(a => a.GetAddressBytes()[0] == 100 && a.GetAddressBytes()[1] >= 64 && a.GetAddressBytes()[1] <= 127)
+        .ThenByDescending(a => a.ToString().StartsWith("192.168.") || a.ToString().StartsWith("10.") || (a.GetAddressBytes()[0] == 172 && a.GetAddressBytes()[1] >= 16 && a.GetAddressBytes()[1] <= 31))
+        .Select(a => a.ToString()).FirstOrDefault() ?? "IP не найден";
 
     public void Start()
     {
