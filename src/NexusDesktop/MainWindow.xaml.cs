@@ -15,6 +15,7 @@ public partial class MainWindow : Window
     private readonly string _notesFile;
     private readonly PerformanceCounter? _cpu;
     private List<ProcessInfo> _processes = new();
+    private RemoteControlServer? _remote;
 
     public MainWindow()
     {
@@ -26,7 +27,20 @@ public partial class MainWindow : Window
         _timer.Start();
     }
 
-    private void Window_Loaded(object sender, RoutedEventArgs e) { RefreshSystem(); LoadNotes(); }
+    private void Window_Loaded(object sender, RoutedEventArgs e)
+    {
+        RefreshSystem(); LoadNotes();
+        try
+        {
+            _remote = new RemoteControlServer(message => Dispatcher.Invoke(() => RemoteStatus.Text = message));
+            _remote.Start();
+            RemoteAddress.Text = $"http://{_remote.LocalAddress}:{RemoteControlServer.Port}";
+            RemotePin.Text = _remote.PairingCode;
+            RemoteStatus.Text = "Пульт запущен. Для доступа из другой сети используй Tailscale на обоих устройствах.";
+        }
+        catch (Exception ex) { RemoteStatus.Text = "Удалённый пульт не запущен: " + ex.Message; }
+    }
+    protected override void OnClosed(EventArgs e) { _remote?.Dispose(); base.OnClosed(e); }
     private void Refresh_Click(object sender, RoutedEventArgs e) { RefreshSystem(); StatusText.Text = "Данные обновлены"; }
     private void RefreshSystem()
     {
@@ -78,6 +92,7 @@ public partial class MainWindow : Window
     private void NavStartup(object s, RoutedEventArgs e) { ShowPage("Автозагрузка", "Контролируй приложения, запускающиеся вместе с Windows.", StartupPage); LoadStartup(); }
     private void NavProcesses(object s, RoutedEventArgs e) { ShowPage("Процессы", "Смотри, что сейчас работает на компьютере.", ProcessesPage); LoadProcesses(); }
     private void NavNotes(object s, RoutedEventArgs e) => ShowPage("Заметки и задачи", "Твои записи хранятся локально.", NotesPage);
+    private void NavRemote(object s, RoutedEventArgs e) => ShowPage("Удалённое управление", "Управляй компьютером с телефона в защищённой сети.", RemotePage);
 
     private void LoadStartup()
     {
@@ -120,6 +135,13 @@ public partial class MainWindow : Window
         string temp = Path.GetTempPath(); long before = 0, after = 0; int removed = 0;
         try
         {
+            foreach (var file in Directory.EnumerateFiles(temp)) try { before += new FileInfo(file).Length; } catch { }
+            foreach (var dir in Directory.EnumerateDirectories(temp)) before += GetDirectorySize(dir);
+        }
+        catch { }
+        if (MessageBox.Show($"Будут удалены доступные временные файлы текущего пользователя. Объём до очистки: {FormatBytes(before)}. Продолжить?", "Подтверждение очистки", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        try
+        {
             foreach (var file in Directory.EnumerateFiles(temp))
             {
                 try { var info = new FileInfo(file); before += info.Length; info.Delete(); removed++; } catch { }
@@ -133,6 +155,13 @@ public partial class MainWindow : Window
             StatusText.Text = "Очистка завершена";
         }
         catch (Exception ex) { CleanupResult.Text = $"Очистка остановлена: {ex.Message}"; }
+    }
+
+    private static long GetDirectorySize(string path)
+    {
+        long size = 0;
+        try { foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)) try { size += new FileInfo(file).Length; } catch { } } catch { }
+        return size;
     }
 
     private void SaveNote_Click(object s, RoutedEventArgs e)
