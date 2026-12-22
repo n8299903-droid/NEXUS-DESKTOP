@@ -11,89 +11,118 @@ namespace NexusDesktop;
 
 public sealed class RemoteControlServer : IDisposable
 {
-    private readonly HttpListener _listener = new();
+    private readonly TcpListener _listener = new(IPAddress.Any, Port);
     private readonly CancellationTokenSource _stop = new();
     private readonly string _pin = RandomNumberGenerator.GetInt32(100000, 999999).ToString();
     private string? _token;
     private readonly Action<string> _status;
     public const int Port = 47821;
 
-    public RemoteControlServer(Action<string> status)
-    {
-        _status = status;
-        _listener.Prefixes.Add($"http://+:{Port}/");
-    }
-
+    public RemoteControlServer(Action<string> status) => _status = status;
     public string PairingCode => _pin;
-    public string LocalAddress => GetAddresses().FirstOrDefault() ?? "IP не найден";
+    public string LocalAddress => NetworkInterface.GetAllNetworkInterfaces()
+        .Where(n => n.OperationalStatus == OperationalStatus.Up)
+        .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+        .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address))
+        .Select(a => a.Address.ToString()).FirstOrDefault() ?? "IP не найден";
+
     public void Start()
     {
-        try
-        {
-            _listener.Start();
-            _ = Task.Run(ListenLoop);
-            _status("Пульт запущен");
-        }
-        catch (HttpListenerException ex)
-        {
-            _status("Не удалось открыть порт: " + ex.Message);
-            throw;
-        }
+        _listener.Start();
+        _ = Task.Run(ListenLoop);
+        _status("Пульт запущен");
     }
 
     private async Task ListenLoop()
     {
-        while (!_stop.IsCancellationRequested && _listener.IsListening)
+        while (!_stop.IsCancellationRequested)
         {
-            HttpListenerContext context;
-            try { context = await _listener.GetContextAsync(); }
+            try
+            {
+                var client = await _listener.AcceptTcpClientAsync(_stop.Token);
+                _ = Task.Run(() => Handle(client));
+            }
             catch { break; }
-            _ = Task.Run(() => Handle(context));
         }
     }
 
-    private async Task Handle(HttpListenerContext c)
+    private async Task Handle(TcpClient client)
     {
-        try
+        using (client)
         {
-            c.Response.Headers["Access-Control-Allow-Origin"] = "*";
-            c.Response.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization";
-            c.Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
-            if (c.Request.HttpMethod == "OPTIONS") { c.Response.StatusCode = 204; c.Response.Close(); return; }
-            string path = c.Request.Url?.AbsolutePath ?? "/";
-            if (path == "/") { await Write(c, Html, "text/html; charset=utf-8"); return; }
-            if (path == "/pair" && c.Request.HttpMethod == "POST")
+            try
             {
-                using var doc = await JsonDocument.ParseAsync(c.Request.InputStream);
-                string pin = doc.RootElement.GetProperty("pin").GetString() ?? "";
-                if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(pin), Encoding.UTF8.GetBytes(_pin)))
-                { await Write(c, "{\"error\":\"Неверный код\"}", "application/json", 401); return; }
-                _token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
-                await Write(c, JsonSerializer.Serialize(new { token = _token }), "application/json"); return;
+                var stream = client.GetStream();
+                var headerBuffer = new List<byte>();
+                var one = new byte[1];
+                while (headerBuffer.Count < 16384)
+                {
+                    int read = await stream.ReadAsync(one);
+                    if (read == 0) return;
+                    headerBuffer.Add(one[0]);
+                    int n = headerBuffer.Count;
+                    if (n >= 4 && headerBuffer[n-4] == 13 && headerBuffer[n-3] == 10 && headerBuffer[n-2] == 13 && headerBuffer[n-1] == 10) break;
+                }
+                string headersText = Encoding.ASCII.GetString(headerBuffer.ToArray());
+                string[] lines = headersText.Split("\r\n");
+                string[] request = lines[0].Split(' ');
+                if (request.Length < 2) return;
+                string method = request[0], path = request[1].Split('?')[0];
+                int length = 0;
+                foreach (string line in lines.Skip(1))
+                    if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                        int.TryParse(line["Content-Length:".Length..].Trim(), out length);
+                if (length < 0 || length > 65536) { await Respond(stream, 413, "Слишком большой запрос", "text/plain"); return; }
+                byte[] body = new byte[length];
+                int offset = 0;
+                while (offset < length)
+                {
+                    int read = await stream.ReadAsync(body.AsMemory(offset, length-offset));
+                    if (read == 0) return;
+                    offset += read;
+                }
+
+                if (method == "OPTIONS") { await Respond(stream, 204, "", "text/plain"); return; }
+                if (method == "GET" && path == "/") { await Respond(stream, 200, Html, "text/html; charset=utf-8"); return; }
+                if (method == "POST" && path == "/pair")
+                {
+                    using var doc = JsonDocument.Parse(body);
+                    string pin = doc.RootElement.GetProperty("pin").GetString() ?? "";
+                    if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(pin), Encoding.UTF8.GetBytes(_pin)))
+                    { await Respond(stream, 401, "{\"error\":\"Неверный код\"}", "application/json"); return; }
+                    _token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+                    await Respond(stream, 200, JsonSerializer.Serialize(new { token = _token }), "application/json"); return;
+                }
+                string auth = lines.FirstOrDefault(x => x.StartsWith("Authorization:", StringComparison.OrdinalIgnoreCase)) ?? "";
+                string supplied = auth.StartsWith("Authorization: Bearer ", StringComparison.OrdinalIgnoreCase) ? auth["Authorization: Bearer ".Length..].Trim() : "";
+                if (string.IsNullOrEmpty(_token) || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(supplied), Encoding.UTF8.GetBytes(_token)))
+                { await Respond(stream, 401, "{\"error\":\"Требуется подключение\"}", "application/json"); return; }
+
+                if (method == "GET" && path == "/status")
+                {
+                    await Respond(stream, 200, JsonSerializer.Serialize(new { computer = Environment.MachineName, user = Environment.UserName, uptimeMinutes = (long)(Environment.TickCount64 / 60000) }), "application/json"); return;
+                }
+                if (method == "POST" && path == "/command")
+                {
+                    using var doc = JsonDocument.Parse(body);
+                    string action = doc.RootElement.GetProperty("action").GetString() ?? "";
+                    string result = Execute(action);
+                    await Respond(stream, 200, JsonSerializer.Serialize(new { ok = true, message = result }), "application/json"); return;
+                }
+                await Respond(stream, 404, "{\"error\":\"Не найдено\"}", "application/json");
             }
-            if (!Authorized(c)) { await Write(c, "{\"error\":\"Требуется подключение\"}", "application/json", 401); return; }
-            if (path == "/status")
-            {
-                await Write(c, JsonSerializer.Serialize(new { computer = Environment.MachineName, user = Environment.UserName, uptimeMinutes = (long)(Environment.TickCount64 / 60000) }), "application/json"); return;
-            }
-            if (path == "/command" && c.Request.HttpMethod == "POST")
-            {
-                using var doc = await JsonDocument.ParseAsync(c.Request.InputStream);
-                string action = doc.RootElement.GetProperty("action").GetString() ?? "";
-                string result = Execute(action);
-                await Write(c, JsonSerializer.Serialize(new { ok = true, message = result }), "application/json"); return;
-            }
-            await Write(c, "{\"error\":\"Не найдено\"}", "application/json", 404);
+            catch (Exception ex) { try { await Respond(client.GetStream(), 500, JsonSerializer.Serialize(new { error = ex.Message }), "application/json"); } catch { } }
         }
-        catch (Exception ex) { try { await Write(c, JsonSerializer.Serialize(new { error = ex.Message }), "application/json", 500); } catch { } }
     }
 
-    private bool Authorized(HttpListenerContext c)
+    private static async Task Respond(NetworkStream stream, int status, string body, string type)
     {
-        if (string.IsNullOrEmpty(_token)) return false;
-        string header = c.Request.Headers["Authorization"] ?? "";
-        return header.StartsWith("Bearer ", StringComparison.Ordinal) &&
-            CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(header[7..]), Encoding.UTF8.GetBytes(_token));
+        byte[] bytes = Encoding.UTF8.GetBytes(body);
+        string reason = status switch { 200 => "OK", 204 => "No Content", 401 => "Unauthorized", 404 => "Not Found", 413 => "Payload Too Large", _ => "Internal Server Error" };
+        string header = $"HTTP/1.1 {status} {reason}\r\nContent-Type: {type}\r\nContent-Length: {bytes.Length}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nConnection: close\r\n\r\n";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(header));
+        if (bytes.Length > 0) await stream.WriteAsync(bytes);
+        await stream.FlushAsync();
     }
 
     private static string Execute(string action)
@@ -111,51 +140,27 @@ public sealed class RemoteControlServer : IDisposable
             default: throw new ArgumentException("Неизвестная команда.");
         }
     }
-
-    private static void StartSystemCommand(string args) =>
-        Process.Start(new ProcessStartInfo("shutdown.exe", args) { CreateNoWindow = true, UseShellExecute = false });
-
+    private static void StartSystemCommand(string args) => Process.Start(new ProcessStartInfo("shutdown.exe", args) { CreateNoWindow = true, UseShellExecute = false });
     private static void LaunchApp(string name, string? path)
     {
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-            throw new FileNotFoundException($"{name} не найден. Установи программу на компьютере.");
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) throw new FileNotFoundException($"{name} не найден. Установи программу на компьютере.");
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
     }
-
     private static string? FindRoblox()
     {
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return Directory.Exists(Path.Combine(local, "Roblox", "Versions"))
-            ? Directory.GetDirectories(Path.Combine(local, "Roblox", "Versions"))
-                .SelectMany(d => new[] { Path.Combine(d, "RobloxPlayerLauncher.exe"), Path.Combine(d, "RobloxPlayerBeta.exe") })
-                .FirstOrDefault(File.Exists) : null;
+        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox", "Versions");
+        return Directory.Exists(root) ? Directory.GetDirectories(root).SelectMany(d => new[] { Path.Combine(d, "RobloxPlayerLauncher.exe"), Path.Combine(d, "RobloxPlayerBeta.exe") }).FirstOrDefault(File.Exists) : null;
     }
     private static string? FindTelegram()
     {
         string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string[] paths = { Path.Combine(roaming, "Telegram Desktop", "Telegram.exe"), Path.Combine(local, "Programs", "Telegram Desktop", "Telegram.exe") };
-        return paths.FirstOrDefault(File.Exists);
+        return new[] { Path.Combine(roaming, "Telegram Desktop", "Telegram.exe"), Path.Combine(local, "Programs", "Telegram Desktop", "Telegram.exe") }.FirstOrDefault(File.Exists);
     }
     private static string? FindDiscord()
     {
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string root = Path.Combine(local, "Discord");
-        return Directory.Exists(root) ? Directory.GetDirectories(root, "app-*")
-            .Select(d => Path.Combine(d, "Discord.exe")).FirstOrDefault(File.Exists) : null;
-    }
-
-    private static IEnumerable<string> GetAddresses() =>
-        NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up)
-            .SelectMany(n => n.GetIPProperties().UnicastAddresses)
-            .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address))
-            .Select(a => a.Address.ToString());
-
-    private static async Task Write(HttpListenerContext c, string body, string type, int status = 200)
-    {
-        byte[] bytes = Encoding.UTF8.GetBytes(body);
-        c.Response.StatusCode = status; c.Response.ContentType = type; c.Response.ContentLength64 = bytes.Length;
-        await c.Response.OutputStream.WriteAsync(bytes); c.Response.Close();
+        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Discord");
+        return Directory.Exists(root) ? Directory.GetDirectories(root, "app-*").Select(d => Path.Combine(d, "Discord.exe")).FirstOrDefault(File.Exists) : null;
     }
 
     private const string Html = """
@@ -165,15 +170,7 @@ public sealed class RemoteControlServer : IDisposable
 <section class="card" id="controls" hidden><b id="pc">Компьютер подключён</b><p>Питание</p><div class="grid"><button class="danger" onclick="cmd('shutdown')">Выключить</button><button onclick="cmd('restart')">Перезагрузить</button><button onclick="cmd('sleep')">Спящий режим</button><button onclick="cmd('lock')">Заблокировать</button></div><p>Запуск программ</p><div class="grid"><button onclick="cmd('roblox')">Roblox</button><button onclick="cmd('telegram')">Telegram</button><button onclick="cmd('discord')">Discord</button><button onclick="cmd('cancelShutdown')">Отмена выключения</button></div></section><p id="msg"></p></div>
 <script>let token=localStorage.getItem('nexusToken');async function pair(){try{let r=await fetch('/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:document.getElementById('pin').value})});let d=await r.json();if(!r.ok)throw Error(d.error);token=d.token;localStorage.setItem('nexusToken',token);show()}catch(e){msg.textContent=e.message}}async function cmd(action){try{let r=await fetch('/command',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({action})});let d=await r.json();if(!r.ok)throw Error(d.error);msg.textContent=d.message}catch(e){msg.textContent=e.message}}async function show(){try{let r=await fetch('/status',{headers:{'Authorization':'Bearer '+token}});if(!r.ok)throw Error('Нужно подключиться заново');let d=await r.json();pairBox.hidden=true;controls.hidden=false;pc.textContent=d.computer+' · '+d.user}catch(e){localStorage.removeItem('nexusToken');token=null;msg.textContent=e.message}}const pairBox=document.getElementById('pair'),controls=document.getElementById('controls'),pc=document.getElementById('pc'),msg=document.getElementById('msg');if(token)show();</script></html>
 """;
-
     [DllImport("user32.dll", SetLastError = true)] private static extern bool LockWorkStation();
     [DllImport("powrprof.dll", SetLastError = true)] private static extern bool SetSuspendState(bool hibernate, bool forceCritical, bool disableWakeEvent);
-
-    public void Dispose()
-    {
-        _stop.Cancel();
-        if (_listener.IsListening) _listener.Stop();
-        _listener.Close();
-        _stop.Dispose();
-    }
+    public void Dispose() { _stop.Cancel(); try { _listener.Stop(); } catch { } _listener.Dispose(); _stop.Dispose(); }
 }
