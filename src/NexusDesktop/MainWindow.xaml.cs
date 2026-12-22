@@ -1,0 +1,152 @@
+using Microsoft.Win32;
+using System.Diagnostics;
+using System.IO;
+using System.Management;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+
+namespace NexusDesktop;
+
+public partial class MainWindow : Window
+{
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly string _dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NexusDesktop");
+    private readonly string _notesFile;
+    private readonly PerformanceCounter? _cpu;
+    private List<ProcessInfo> _processes = new();
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        Directory.CreateDirectory(_dataDir);
+        _notesFile = Path.Combine(_dataDir, "notes.txt");
+        try { _cpu = new PerformanceCounter("Processor", "% Processor Time", "_Total"); _cpu.NextValue(); } catch { }
+        _timer.Tick += (_, _) => RefreshSystem();
+        _timer.Start();
+    }
+
+    private void Window_Loaded(object sender, RoutedEventArgs e) { RefreshSystem(); LoadNotes(); }
+    private void Refresh_Click(object sender, RoutedEventArgs e) { RefreshSystem(); StatusText.Text = "Данные обновлены"; }
+    private void RefreshSystem()
+    {
+        try
+        {
+            double cpu = Math.Clamp(_cpu?.NextValue() ?? 0, 0, 100);
+            var mem = GetMemory();
+            double ram = mem.Total > 0 ? (double)(mem.Total - mem.Free) / mem.Total * 100 : 0;
+            var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
+            double used = drive.TotalSize > 0 ? (double)(drive.TotalSize - drive.AvailableFreeSpace) / drive.TotalSize * 100 : 0;
+            var up = TimeSpan.FromMilliseconds(Environment.TickCount64);
+            CpuText.Text = $"{cpu:0}%"; RamText.Text = $"{ram:0}%"; RamSubText.Text = $"{FormatBytes(mem.Total - mem.Free)} из {FormatBytes(mem.Total)}";
+            DiskText.Text = $"{used:0}%"; DiskSubText.Text = $"{FormatBytes(drive.AvailableFreeSpace)} свободно";
+            UptimeText.Text = $"{(int)up.TotalHours}ч {up.Minutes}м";
+            CpuBar.Value = cpu; RamBar.Value = ram; DiskBar.Value = used;
+            MonitorDetails.Text = $"CPU: {cpu:0.0}%   ·   RAM: {FormatBytes(mem.Total - mem.Free)} / {FormatBytes(mem.Total)}   ·   Диск: {FormatBytes(drive.AvailableFreeSpace)} свободно";
+            ClockText.Text = DateTime.Now.ToString("ddd, dd MMMM  ·  HH:mm");
+            HealthText.Text = $"Процессор загружен на {cpu:0}%. Используется {ram:0}% оперативной памяти. На системном диске свободно {FormatBytes(drive.AvailableFreeSpace)}.";
+        }
+        catch (Exception ex) { StatusText.Text = "Часть показателей недоступна"; HealthText.Text = ex.Message; }
+    }
+
+    private static (ulong Total, ulong Free) GetMemory()
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher("SELECT TotalVisibleMemorySize, FreePhysicalMemory FROM Win32_OperatingSystem");
+            foreach (ManagementObject item in searcher.Get())
+                return ((ulong)Convert.ToUInt64(item["TotalVisibleMemorySize"]) * 1024, (ulong)Convert.ToUInt64(item["FreePhysicalMemory"]) * 1024);
+        }
+        catch { }
+        return (0, 0);
+    }
+    private static string FormatBytes(double bytes)
+    {
+        string[] units = ["Б", "КБ", "МБ", "ГБ", "ТБ"]; int i = 0;
+        while (bytes >= 1024 && i < units.Length - 1) { bytes /= 1024; i++; }
+        return $"{bytes:0.0} {units[i]}";
+    }
+
+    private void ShowPage(string title, string subtitle, StackPanel page)
+    {
+        OverviewPage.Visibility = MonitorPage.Visibility = MaintenancePage.Visibility = StartupPage.Visibility = ProcessesPage.Visibility = NotesPage.Visibility = Visibility.Collapsed;
+        page.Visibility = Visibility.Visible; PageTitle.Text = title; PageSubtitle.Text = subtitle;
+    }
+    private void NavOverview(object s, RoutedEventArgs e) => ShowPage("Добро пожаловать домой", "Всё важное о твоём компьютере — в одном месте.", OverviewPage);
+    private void NavMonitor(object s, RoutedEventArgs e) => ShowPage("Мониторинг системы", "Наблюдай за нагрузкой в реальном времени.", MonitorPage);
+    private void NavMaintenance(object s, RoutedEventArgs e) => ShowPage("Обслуживание Windows", "Аккуратная очистка без опасных твиков.", MaintenancePage);
+    private void NavStartup(object s, RoutedEventArgs e) { ShowPage("Автозагрузка", "Контролируй приложения, запускающиеся вместе с Windows.", StartupPage); LoadStartup(); }
+    private void NavProcesses(object s, RoutedEventArgs e) { ShowPage("Процессы", "Смотри, что сейчас работает на компьютере.", ProcessesPage); LoadProcesses(); }
+    private void NavNotes(object s, RoutedEventArgs e) => ShowPage("Заметки и задачи", "Твои записи хранятся локально.", NotesPage);
+
+    private void LoadStartup()
+    {
+        StartupList.Items.Clear();
+        foreach (var folder in new[] { Environment.GetFolderPath(Environment.SpecialFolder.Startup), Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup) })
+            if (Directory.Exists(folder))
+                foreach (var file in Directory.GetFiles(folder)) StartupList.Items.Add($"Папка · {Path.GetFileName(file)}");
+        foreach (var hive in new[] { Registry.CurrentUser })
+        foreach (var path in new[] { @"Software\Microsoft\Windows\CurrentVersion\Run", @"Software\Microsoft\Windows\CurrentVersion\RunOnce" })
+            try { using var key = hive.OpenSubKey(path); if (key != null) foreach (var name in key.GetValueNames()) StartupList.Items.Add($"Реестр · {name}  —  {key.GetValue(name)}"); } catch { }
+        if (StartupList.Items.Count == 0) StartupList.Items.Add("Записи автозагрузки не найдены.");
+    }
+    private void OpenStartupFolder(object s, RoutedEventArgs e) => Process.Start(new ProcessStartInfo("explorer.exe", Environment.GetFolderPath(Environment.SpecialFolder.Startup)) { UseShellExecute = true });
+
+    private void LoadProcesses()
+    {
+        _processes = Process.GetProcesses().Select(p => { try { return new ProcessInfo(p.Id, p.ProcessName, p.WorkingSet64); } catch { return null; } }).Where(p => p != null).Cast<ProcessInfo>().OrderByDescending(p => p.Memory).ToList();
+        DisplayProcesses();
+    }
+    private void DisplayProcesses()
+    {
+        var q = ProcessSearch.Text.Trim();
+        ProcessList.ItemsSource = _processes.Where(p => p.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).Select(p => $"{p.Name}   ·   PID {p.Id}   ·   {FormatBytes(p.Memory)}").ToList();
+    }
+    private void ProcessSearch_Changed(object s, TextChangedEventArgs e) { if (ProcessList != null) DisplayProcesses(); }
+    private void KillProcess_Click(object s, RoutedEventArgs e)
+    {
+        if (ProcessList.SelectedItem is not string selected) return;
+        var name = selected.Split("   ·")[0];
+        var item = _processes.FirstOrDefault(p => p.Name == name);
+        if (item == null) return;
+        if (MessageBox.Show($"Завершить процесс {item.Name} (PID {item.Id})? Несохранённые данные приложения могут быть потеряны.", "Подтверждение", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        try { Process.GetProcessById(item.Id).Kill(); LoadProcesses(); } catch (Exception ex) { MessageBox.Show($"Не удалось завершить процесс: {ex.Message}"); }
+    }
+
+    private void Cleanup_Click(object s, RoutedEventArgs e) => RunCleanup();
+    private void QuickCleanup(object s, RoutedEventArgs e) { ShowPage("Обслуживание Windows", "Аккуратная очистка без опасных твиков.", MaintenancePage); RunCleanup(); }
+    private void RunCleanup()
+    {
+        string temp = Path.GetTempPath(); long before = 0, after = 0; int removed = 0;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(temp))
+            {
+                try { var info = new FileInfo(file); before += info.Length; info.Delete(); removed++; } catch { }
+            }
+            foreach (var dir in Directory.EnumerateDirectories(temp))
+            {
+                try { Directory.Delete(dir, true); removed++; } catch { }
+            }
+            foreach (var file in Directory.EnumerateFiles(temp)) try { after += new FileInfo(file).Length; } catch { }
+            CleanupResult.Text = $"Готово. Удалено объектов: {removed}. Освобождено примерно {FormatBytes(Math.Max(0, before - after))}. Заблокированные файлы пропущены.";
+            StatusText.Text = "Очистка завершена";
+        }
+        catch (Exception ex) { CleanupResult.Text = $"Очистка остановлена: {ex.Message}"; }
+    }
+
+    private void SaveNote_Click(object s, RoutedEventArgs e)
+    {
+        var note = NoteInput.Text.Trim(); if (note.Length == 0) return;
+        File.AppendAllText(_notesFile, $"[{DateTime.Now:dd.MM.yyyy HH:mm}] {note}{Environment.NewLine}{Environment.NewLine}");
+        NoteInput.Clear(); LoadNotes();
+    }
+    private void LoadNotes()
+    {
+        NotesList.Items.Clear();
+        if (!File.Exists(_notesFile)) return;
+        foreach (var note in File.ReadAllText(_notesFile).Split(Environment.NewLine + Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Reverse())
+            NotesList.Items.Add(note.Trim());
+    }
+    private sealed record ProcessInfo(int Id, string Name, long Memory);
+}
