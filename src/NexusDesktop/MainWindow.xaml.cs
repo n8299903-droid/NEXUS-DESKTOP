@@ -5,6 +5,8 @@ using System.Management;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using System.Windows.Media.Imaging;
+using System.Windows.Media;
 
 namespace NexusDesktop;
 
@@ -13,6 +15,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly string _dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NexusDesktop");
     private readonly string _notesFile;
+    private readonly string _remoteAppsFile;
     private readonly PerformanceCounter? _cpu;
     private List<ProcessInfo> _processes = new();
     private RemoteControlServer? _remote;
@@ -22,6 +25,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         Directory.CreateDirectory(_dataDir);
         _notesFile = Path.Combine(_dataDir, "notes.txt");
+        _remoteAppsFile = Path.Combine(_dataDir, "remote-apps.json");
         try { _cpu = new PerformanceCounter("Processor", "% Processor Time", "_Total"); _cpu.NextValue(); } catch { }
         _timer.Tick += (_, _) => RefreshSystem();
         _timer.Start();
@@ -29,14 +33,14 @@ public partial class MainWindow : Window
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        RefreshSystem(); LoadNotes();
+        RefreshSystem(); LoadNotes(); LoadRemoteApps();
         try
         {
-            _remote = new RemoteControlServer(message => Dispatcher.Invoke(() => RemoteStatus.Text = message));
+            _remote = new RemoteControlServer(_remoteAppsFile, message => Dispatcher.Invoke(() => RemoteStatus.Text = message));
             _remote.Start();
             RemoteAddress.Text = $"http://{_remote.LocalAddress}:{RemoteControlServer.Port}";
             RemotePin.Text = _remote.PairingCode;
-            RemoteStatus.Text = "Пульт запущен. Для доступа из другой сети используй Tailscale на обоих устройствах.";
+            RemoteStatus.Text = "Пульт запущен. Телефон и ПК должны быть в одной Wi-Fi сети.";
         }
         catch (Exception ex) { RemoteStatus.Text = "Удалённый пульт не запущен: " + ex.Message; }
     }
@@ -83,7 +87,7 @@ public partial class MainWindow : Window
 
     private void ShowPage(string title, string subtitle, StackPanel page)
     {
-        OverviewPage.Visibility = MonitorPage.Visibility = MaintenancePage.Visibility = StartupPage.Visibility = ProcessesPage.Visibility = NotesPage.Visibility = Visibility.Collapsed;
+        OverviewPage.Visibility = MonitorPage.Visibility = MaintenancePage.Visibility = StartupPage.Visibility = ProcessesPage.Visibility = NotesPage.Visibility = RemotePage.Visibility = Visibility.Collapsed;
         page.Visibility = Visibility.Visible; PageTitle.Text = title; PageSubtitle.Text = subtitle;
     }
     private void NavOverview(object s, RoutedEventArgs e) => ShowPage("Добро пожаловать домой", "Всё важное о твоём компьютере — в одном месте.", OverviewPage);
@@ -92,7 +96,69 @@ public partial class MainWindow : Window
     private void NavStartup(object s, RoutedEventArgs e) { ShowPage("Автозагрузка", "Контролируй приложения, запускающиеся вместе с Windows.", StartupPage); LoadStartup(); }
     private void NavProcesses(object s, RoutedEventArgs e) { ShowPage("Процессы", "Смотри, что сейчас работает на компьютере.", ProcessesPage); LoadProcesses(); }
     private void NavNotes(object s, RoutedEventArgs e) => ShowPage("Заметки и задачи", "Твои записи хранятся локально.", NotesPage);
-    private void NavRemote(object s, RoutedEventArgs e) => ShowPage("Удалённое управление", "Управляй компьютером с телефона в защищённой сети.", RemotePage);
+    private void NavRemote(object s, RoutedEventArgs e) { ShowPage("Панель администратора", "Настрой приложения и подключи телефон через QR-код.", RemotePage); LoadRemoteApps(); }
+
+
+    private List<RemoteApp> GetRemoteApps()
+    {
+        try { return File.Exists(_remoteAppsFile) ? System.Text.Json.JsonSerializer.Deserialize<List<RemoteApp>>(File.ReadAllText(_remoteAppsFile)) ?? new() : new(); }
+        catch { return new(); }
+    }
+    private void SaveRemoteApps(List<RemoteApp> apps) => File.WriteAllText(_remoteAppsFile, System.Text.Json.JsonSerializer.Serialize(apps, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+    private void LoadRemoteApps()
+    {
+        if (RemoteAppsList == null) return;
+        RemoteAppsList.ItemsSource = null;
+        RemoteAppsList.ItemsSource = GetRemoteApps();
+    }
+    private void AddRemoteApp_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Выбери EXE-файл приложения", Filter = "Программы (*.exe)|*.exe", CheckFileExists = true };
+        if (dialog.ShowDialog(this) != true) return;
+        string[] names = { "Discord", "Roblox", "MAX", "Telegram", "VPN Happ" };
+        string suggested = names.FirstOrDefault(n => Path.GetFileName(dialog.FileName).Contains(n, StringComparison.OrdinalIgnoreCase)) ?? Path.GetFileNameWithoutExtension(dialog.FileName);
+        string? name = Microsoft.VisualBasic.Interaction.InputBox("Название приложения:", "Добавить приложение", suggested);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        var apps = GetRemoteApps();
+        apps.Add(new RemoteApp(Guid.NewGuid().ToString("N"), name.Trim(), dialog.FileName));
+        SaveRemoteApps(apps); LoadRemoteApps();
+    }
+    private void EditRemoteApp_Click(object sender, RoutedEventArgs e)
+    {
+        if (RemoteAppsList.SelectedItem is not RemoteApp selected) { MessageBox.Show("Сначала выбери приложение."); return; }
+        var dialog = new OpenFileDialog { Title = "Выбери EXE-файл", Filter = "Программы (*.exe)|*.exe", CheckFileExists = true, FileName = selected.Path };
+        string path = selected.Path;
+        if (dialog.ShowDialog(this) == true) path = dialog.FileName;
+        string? name = Microsoft.VisualBasic.Interaction.InputBox("Название приложения:", "Изменить приложение", selected.Name);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        var apps = GetRemoteApps(); int index = apps.FindIndex(a => a.Id == selected.Id);
+        if (index < 0) return;
+        apps[index] = selected with { Name = name.Trim(), Path = path };
+        SaveRemoteApps(apps); LoadRemoteApps();
+    }
+    private void DeleteRemoteApp_Click(object sender, RoutedEventArgs e)
+    {
+        if (RemoteAppsList.SelectedItem is not RemoteApp selected) { MessageBox.Show("Сначала выбери приложение."); return; }
+        if (MessageBox.Show($"Удалить {selected.Name} из панели удалённого доступа?", "Подтверждение", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        var apps = GetRemoteApps(); apps.RemoveAll(a => a.Id == selected.Id); SaveRemoteApps(apps); LoadRemoteApps();
+    }
+    private void ShowQr_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string url = $"http://{_remote?.LocalAddress}:{RemoteControlServer.Port}";
+            using var generator = new QRCoder.QRCodeGenerator();
+            using var data = generator.CreateQrCode(url, QRCoder.QRCodeGenerator.ECCLevel.Q);
+            var qr = new QRCoder.PngByteQRCode(data);
+            byte[] png = qr.GetGraphic(10);
+            var bitmap = new BitmapImage();
+            using var memory = new MemoryStream(png);
+            bitmap.BeginInit(); bitmap.CacheOption = BitmapCacheOption.OnLoad; bitmap.StreamSource = memory; bitmap.EndInit(); bitmap.Freeze();
+            RemoteQrImage.Source = bitmap; RemoteQrImage.Visibility = Visibility.Visible;
+            RemoteStatus.Text = "QR готов. Отсканируй его камерой телефона и введи код подключения.";
+        }
+        catch (Exception ex) { RemoteStatus.Text = "Не удалось создать QR: " + ex.Message; }
+    }
 
     private void LoadStartup()
     {
