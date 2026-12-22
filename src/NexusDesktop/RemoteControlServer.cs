@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -147,7 +148,7 @@ public sealed class RemoteControlServer : IDisposable
     private static void LaunchApp(string name, string? path)
     {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) throw new FileNotFoundException($"{name} не найден. Установи программу на компьютере.");
-        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        Process.Start(new ProcessStartInfo(path!) { UseShellExecute = true });
     }
     private static string? FindRoblox()
     {
@@ -174,6 +175,6 @@ public sealed class RemoteControlServer : IDisposable
 <script>let token=localStorage.getItem('nexusToken');async function pair(){try{let r=await fetch('/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:document.getElementById('pin').value})});let d=await r.json();if(!r.ok)throw Error(d.error);token=d.token;localStorage.setItem('nexusToken',token);show()}catch(e){msg.textContent=e.message}}async function cmd(action){try{let r=await fetch('/command',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({action})});let d=await r.json();if(!r.ok)throw Error(d.error);msg.textContent=d.message}catch(e){msg.textContent=e.message}}async function show(){try{let r=await fetch('/status',{headers:{'Authorization':'Bearer '+token}});if(!r.ok)throw Error('Нужно подключиться заново');let d=await r.json();pairBox.hidden=true;controls.hidden=false;pc.textContent=d.computer+' · '+d.user}catch(e){localStorage.removeItem('nexusToken');token=null;msg.textContent=e.message}}const pairBox=document.getElementById('pair'),controls=document.getElementById('controls'),pc=document.getElementById('pc'),msg=document.getElementById('msg');if(token)show();</script></html>
 """;
     [DllImport("user32.dll", SetLastError = true)] private static extern bool LockWorkStation();
-    [DllImport("powrprof.dll", SetLastError = true)] private static extern bool SetSuspendState(bool hibernate, bool forceCritical, bool disableWakeEvent);
+    [DllImport("powrprof.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.U1)] private static extern bool SetSuspendState([MarshalAs(UnmanagedType.U1)] bool hibernate, [MarshalAs(UnmanagedType.U1)] bool forceCritical, [MarshalAs(UnmanagedType.U1)] bool disableWakeEvent);
     public void Dispose() { _stop.Cancel(); try { _listener.Stop(); } catch { } _listener.Dispose(); _stop.Dispose(); }
 }
