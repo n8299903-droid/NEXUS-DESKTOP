@@ -144,7 +144,7 @@ public partial class MainWindow : Window
         {
             foreach (var file in Directory.EnumerateFiles(temp))
             {
-                try { var info = new FileInfo(file); before += info.Length; info.Delete(); removed++; } catch { }
+                try { var info = new FileInfo(file); info.Delete(); removed++; } catch { }
             }
             foreach (var dir in Directory.EnumerateDirectories(temp))
             {
