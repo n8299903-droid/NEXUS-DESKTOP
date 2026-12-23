@@ -16,6 +16,7 @@ public sealed class RemoteControlServer : IDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly string _pin = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
     private readonly string _appsFile;
+    private readonly string _tokenFile;
     private readonly Action<string> _status;
     private string? _token;
     private bool _pinUsed;
@@ -24,7 +25,33 @@ public sealed class RemoteControlServer : IDisposable
     private DateTime _lockoutUntil = DateTime.MinValue;
     public const int Port = 47821;
 
-    public RemoteControlServer(string appsFile, Action<string> status) { _appsFile = appsFile; _status = status; }
+    public RemoteControlServer(string appsFile, string tokenFile, Action<string> status)
+    {
+        _appsFile = appsFile; _tokenFile = tokenFile; _status = status;
+        try
+        {
+            if (File.Exists(_tokenFile))
+            {
+                byte[] protectedBytes = File.ReadAllBytes(_tokenFile);
+                byte[] tokenBytes = ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.CurrentUser);
+                _token = Encoding.UTF8.GetString(tokenBytes);
+                CryptographicOperations.ZeroMemory(tokenBytes);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or CryptographicException or UnauthorizedAccessException)
+        {
+            _status("Сохранённая привязка телефона недоступна. Подключи телефон заново.");
+            try { File.Delete(_tokenFile); } catch { }
+        }
+    }
+
+    public void RevokePairing()
+    {
+        _token = null;
+        try { if (File.Exists(_tokenFile)) File.Delete(_tokenFile); } catch { }
+        _pinUsed = true;
+        _status("Привязка телефона отозвана. Перезапусти NEXUS DESKTOP, чтобы создать новый код подключения.");
+    }
     public string PairingCode => _pin;
     public string LocalAddress => NetworkInterface.GetAllNetworkInterfaces()
         .Where(n => n.OperationalStatus == OperationalStatus.Up)
@@ -82,8 +109,17 @@ public sealed class RemoteControlServer : IDisposable
                         if (_failedPins >= 5) { _lockoutUntil = DateTime.UtcNow.AddSeconds(60); _failedPins = 0; }
                         await Respond(stream, 401, "{\"error\":\"Неверный код\"}", "application/json"); return;
                     }
-                    _failedPins = 0; _pinUsed = true; _token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
-                    await Respond(stream, 200, JsonSerializer.Serialize(new { token = _token }), "application/json"); return;
+                    _failedPins = 0; _pinUsed = true;
+                    if (string.IsNullOrEmpty(_token))
+                    {
+                        _token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+                        byte[] tokenBytes = Encoding.UTF8.GetBytes(_token);
+                        byte[] protectedBytes = ProtectedData.Protect(tokenBytes, null, DataProtectionScope.CurrentUser);
+                        Directory.CreateDirectory(Path.GetDirectoryName(_tokenFile) ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+                        File.WriteAllBytes(_tokenFile, protectedBytes);
+                        CryptographicOperations.ZeroMemory(tokenBytes);
+                    }
+                    await Respond(stream, 200, JsonSerializer.Serialize(new { token = _token, persistent = true }), "application/json"); return;
                 }
 
                 string auth = lines.FirstOrDefault(x => x.StartsWith("Authorization:", StringComparison.OrdinalIgnoreCase)) ?? "";
