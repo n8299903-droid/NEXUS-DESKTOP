@@ -155,14 +155,14 @@ public partial class MainWindow : Window
 
             _voiceAssistant?.Dispose();
             _voiceAssistant = new VoiceAssistantService();
-            _voiceAssistant.StatusChanged += message => Dispatcher.BeginInvoke(() => VoiceStatus.Text = message);
-            _voiceAssistant.TranscriptReceived += phrase => Dispatcher.BeginInvoke(() => VoiceTranscript.Text = phrase);
-            _voiceAssistant.WakeWordDetected += () => Dispatcher.BeginInvoke(() =>
+            _voiceAssistant.StatusChanged += message => Dispatcher.InvokeAsync(() => VoiceStatus.Text = message);
+            _voiceAssistant.TranscriptReceived += phrase => Dispatcher.InvokeAsync(() => VoiceTranscript.Text = phrase);
+            _voiceAssistant.WakeWordDetected += () => Dispatcher.InvokeAsync(() =>
             {
                 SystemSounds.Asterisk.Play();
                 VoiceStatus.Text = "Джарвис активирован. Говори команду.";
             });
-            _voiceAssistant.CommandReceived += command => Dispatcher.BeginInvoke(() => ExecuteVoiceCommand(command));
+            _voiceAssistant.CommandReceived += command => Dispatcher.InvokeAsync(() => ExecuteVoiceCommand(command));
             _voiceAssistant.Start();
             VoiceStopButton.IsEnabled = true;
             VoiceStatus.Text = "Слушаю. Скажи «Джарвис».";
@@ -193,7 +193,6 @@ public partial class MainWindow : Window
     private void ExecuteVoiceCommand(string command)
     {
         string requested = command.Trim().Trim('.', ',', '!', '?', ':', ';');
-        string normalized = NormalizeVoiceName(requested);
         string appQuery = requested;
         foreach (string prefix in new[] { "запусти ", "открой ", "включи ", "стартуй ", "запуск " })
         {
@@ -205,7 +204,7 @@ public partial class MainWindow : Window
         }
 
         string appName = NormalizeVoiceName(appQuery);
-        if (appName.Contains("диспетчер задач") || appName == "taskmanager")
+        if (appName.Contains("диспетчерзадач") || appName == "taskmanager")
         {
             Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true });
             VoiceStatus.Text = "Открываю Диспетчер задач.";
