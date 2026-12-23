@@ -157,11 +157,10 @@ public partial class MainWindow : Window
             {
                 foreach (var shortcut in Directory.EnumerateFiles(folder, "*.lnk", SearchOption.AllDirectories))
                 {
-                    string target = ResolveStartupTarget(shortcut);
-                    if (!target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(target) || !known.Add(target)) continue;
+                    if (!File.Exists(shortcut) || !known.Add(shortcut)) continue;
                     string name = Path.GetFileNameWithoutExtension(shortcut);
-                    if (string.IsNullOrWhiteSpace(name)) name = Path.GetFileNameWithoutExtension(target);
-                    apps.Add(new RemoteApp(Guid.NewGuid().ToString("N"), name, target));
+                    // Preserve the original shortcut, including app identity, arguments and working directory.
+                    apps.Add(new RemoteApp(Guid.NewGuid().ToString("N"), name, shortcut));
                     added++;
                 }
             }
@@ -325,6 +324,13 @@ public partial class MainWindow : Window
         if (target.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase))
         { var app = new ProcessStartInfo("explorer.exe") { UseShellExecute = true }; app.ArgumentList.Add(target); Process.Start(app); return; }
         if (!File.Exists(target)) throw new FileNotFoundException("Windows не нашла файл или ярлык. Обнови список приложений.", target);
+        if (target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+        {
+            var shortcut = new ProcessStartInfo("explorer.exe") { UseShellExecute = true };
+            shortcut.ArgumentList.Add(target);
+            Process.Start(shortcut);
+            return;
+        }
         var start = new ProcessStartInfo(target) { UseShellExecute = true };
         if (target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) start.WorkingDirectory = Path.GetDirectoryName(target) ?? Environment.CurrentDirectory;
         var process = Process.Start(start);
