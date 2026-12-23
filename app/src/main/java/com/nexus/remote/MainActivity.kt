@@ -40,7 +40,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         token = prefs.getString("token", "") ?: ""
+        baseUrl = prefs.getString("baseUrl", "") ?: ""
         buildHome()
+        if (token.isNotBlank() && baseUrl.isNotBlank()) checkSavedPairing()
     }
 
     private fun buildHome() {
@@ -62,8 +64,8 @@ class MainActivity : Activity() {
         root.addView(status)
         root.addView(actionButton("СКАНИРОВАТЬ QR-КОД") { scanQr() })
         root.addView(actionButton("ОТКЛЮЧИТЬ ПРИВЯЗКУ") {
-            prefs.edit().remove("token").apply()
-            token = ""; status.text = "Локальная привязка удалена. Для нового подключения отсканируй QR и введи PIN."
+            prefs.edit().remove("token").remove("baseUrl").apply()
+            token = ""; baseUrl = ""; status.text = "Локальная привязка удалена. Для нового подключения отсканируй QR и введи PIN."
         })
         setContentView(ScrollView(this).apply { addView(root) })
     }
@@ -120,8 +122,14 @@ class MainActivity : Activity() {
                 val response = request("/status", null, token)
                 val pc = response.optString("computer", "ПК")
                 runOnUiThread { showConnected(pc) }
-            } catch (_: Exception) {
-                runOnUiThread { status.text = "Сохранённая привязка не прошла проверку. Введи PIN заново."; token = ""; askPin() }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (e.message?.contains("Требуется подключение", true) == true) {
+                        prefs.edit().remove("token").apply(); token = ""
+                        status.text = "Привязка отозвана на ПК. Введи новый PIN."
+                        askPin()
+                    } else status.text = "Не удалось связаться с ПК. Проверь, что NEXUS запущен и телефон в той же Wi-Fi сети. Можно повторно отсканировать QR."
+                }
             }
         }
     }
@@ -132,7 +140,7 @@ class MainActivity : Activity() {
             try {
                 val response = request("/pair", JSONObject().put("pin", pin), "")
                 token = response.getString("token")
-                prefs.edit().putString("token", token).apply()
+                prefs.edit().putString("token", token).putString("baseUrl", baseUrl).apply()
                 val info = request("/status", null, token)
                 runOnUiThread { showConnected(info.optString("computer", "ПК")) }
             } catch (e: Exception) {
@@ -161,6 +169,7 @@ class MainActivity : Activity() {
     private fun showConnected(pc: String) {
         status.text = "Подключено к $pc. Привязка сохранена на этом телефоне."
         root.removeViews(2, root.childCount - 2)
+        root.addView(actionButton("СКАНИРОВАТЬ QR ЗАНОВО") { scanQr() })
         root.addView(actionButton("ОБНОВИТЬ СПИСОК ПРИЛОЖЕНИЙ") { loadApps() })
         appsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(appsContainer)
