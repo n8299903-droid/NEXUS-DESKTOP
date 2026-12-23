@@ -20,6 +20,7 @@
      <Button x:Name="NavNotesButton" Content="✎   Заметки и задачи" HorizontalContentAlignment="Left" Background="Transparent" Click="NavNotes" Margin="0,2"/>
      <Button x:Name="NavMusicButton" Content="♫   Музыка" HorizontalContentAlignment="Left" Background="Transparent" Click="NavMusic" Margin="0,2"/>
      <Button x:Name="NavRemoteButton" Content="⌁   Панель администратора" HorizontalContentAlignment="Left" Background="Transparent" Click="NavRemote" Margin="0,2"/>
+     <Button x:Name="NavVoiceButton" Content="🎙   Голос" HorizontalContentAlignment="Left" Background="Transparent" Click="NavVoice" Margin="0,2"/>
      <Button x:Name="NavSettingsButton" Content="✧   Оформление" HorizontalContentAlignment="Left" Background="Transparent" Click="NavSettings" Margin="0,2"/>
     </StackPanel>
     <Border DockPanel.Dock="Bottom" Background="#1B162A" CornerRadius="13" Padding="13" Margin="0,0,0,5"><StackPanel><TextBlock Text="NEXUS STATUS" Foreground="#9C8CB8" FontSize="10" FontWeight="Bold"/><TextBlock x:Name="StatusText" Text="Система готова" Margin="0,7,0,0" FontSize="12"/><TextBlock Text="Локальная работа · Windows 11" Foreground="#777087" FontSize="10" Margin="0,4,0,0"/></StackPanel></Border>
@@ -80,7 +81,33 @@
 <WrapPanel><Button Content="⏮ Предыдущий" Click="SpidePrevious_Click" Margin="0,0,8,8"/><Button Content="▶ / Ⅱ Play / Pause" Click="SpidePlayPause_Click" Background="#7453C6" Margin="0,0,8,8"/><Button Content="Следующий ⏭" Click="SpideNext_Click" Margin="0,0,8,8"/><Button Content="■ Стоп" Click="SpideStop_Click" Margin="0,0,8,8"/></WrapPanel>
 <TextBlock Text="Встраивание окна Spide зависит от самого приложения. Пока NEXUS запускает его отдельно и отправляет команды Windows — без внедрения кода в Spide." Foreground="#777087" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0"/>
 </StackPanel></Border></StackPanel>
-<StackPanel x:Name="SettingsPage" Visibility="Collapsed"><Border Background="#D9171426" CornerRadius="18" Padding="22"><StackPanel>
+<StackPanel x:Name="VoicePage" Visibility="Collapsed">
+     <Border Background="#D9171426" CornerRadius="18" Padding="22">
+      <StackPanel>
+       <TextBlock Text="NEXUS VOICE · OFFLINE" Foreground="#B69AFF" FontSize="10" FontWeight="Bold"/>
+       <TextBlock Text="Голосовой помощник Джарвис" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5"/>
+       <TextBlock Text="Распознавание русского языка работает прямо на этом компьютере. Голос не отправляется на серверы. Для первой установки потребуется скачать модель примерно 45 МБ." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,18"/>
+       <Border Background="#211B32" BorderBrush="#4B3A67" BorderThickness="1" CornerRadius="14" Padding="16" Margin="0,0,0,14">
+        <StackPanel>
+         <TextBlock Text="КЛЮЧЕВОЕ СЛОВО" Foreground="#C5A8FF" FontSize="10" FontWeight="Bold"/>
+         <TextBlock Text="«Джарвис»" FontSize="25" FontWeight="SemiBold" Margin="0,5,0,4"/>
+         <TextBlock Text="Скажи «Джарвис», дождись сигнала-подтверждения и произнеси команду, например: «Запусти Roblox»." Foreground="#928AA2" TextWrapping="Wrap"/>
+        </StackPanel>
+       </Border>
+       <WrapPanel Margin="0,0,0,12">
+        <Button x:Name="VoiceStartButton" Content="🎙  Включить голосовой режим" Click="VoiceStart_Click" Background="#7453C6" Margin="0,0,8,8"/>
+        <Button x:Name="VoiceStopButton" Content="Остановить прослушивание" Click="VoiceStop_Click" IsEnabled="False" Margin="0,0,8,8"/>
+       </WrapPanel>
+       <ProgressBar x:Name="VoiceProgressBar" Height="9" Minimum="0" Maximum="100" Value="0" Visibility="Collapsed" Margin="0,0,0,7"/>
+       <TextBlock x:Name="VoiceProgressText" Text="" Foreground="#928AA2" FontSize="11" Margin="0,0,0,10"/>
+       <TextBlock Text="СОСТОЯНИЕ" Foreground="#C5A8FF" FontWeight="SemiBold" FontSize="10"/>
+       <TextBlock x:Name="VoiceStatus" Text="Голосовой режим выключен. Микрофон не используется." Foreground="#D8D0E8" TextWrapping="Wrap" Margin="0,6,0,16"/>
+       <TextBlock Text="ПОСЛЕДНЯЯ ФРАЗА" Foreground="#C5A8FF" FontWeight="SemiBold" FontSize="10"/>
+       <TextBlock x:Name="VoiceTranscript" Text="Пока ничего не распознано." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,6,0,0"/>
+      </StackPanel>
+     </Border>
+    </StackPanel>
+    <StackPanel x:Name="SettingsPage" Visibility="Collapsed"><Border Background="#D9171426" CornerRadius="18" Padding="22"><StackPanel>
 <TextBlock Text="ВНЕШНИЙ ВИД" Foreground="#B69AFF" FontSize="10" FontWeight="Bold"/><TextBlock Text="Настрой атмосферу NEXUS" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5"/><TextBlock Text="Меняй оттенки фона и добавляй анимированные эффекты. Выбор сохраняется на этом компьютере." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,18"/>
 <TextBlock Text="ЦВЕТОВАЯ ТЕМА" Foreground="#C5A8FF" FontWeight="SemiBold" Margin="0,0,0,7"/><ComboBox x:Name="ThemeCombo" SelectedIndex="0" Margin="0,0,0,18" Padding="9"><ComboBoxItem Content="Аметист"/><ComboBoxItem Content="Океан"/><ComboBoxItem Content="Изумруд"/><ComboBoxItem Content="Закат"/></ComboBox>
 <TextBlock Text="АНИМИРОВАННЫЕ ЭФФЕКТЫ · НАЖМИ НА ПРЕВЬЮ" Foreground="#C5A8FF" FontWeight="SemiBold" Margin="0,0,0,7"/>
