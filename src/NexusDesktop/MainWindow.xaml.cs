@@ -296,6 +296,17 @@ public partial class MainWindow : Window
         string wanted = NormalizeVoiceName(query);
         if (wanted.Length == 0) return null;
 
+        if (wanted == "steam")
+        {
+            string[] steamPaths =
+            {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Steam", "steam.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Steam", "steam.exe")
+            };
+            string? steamExe = steamPaths.FirstOrDefault(File.Exists);
+            if (steamExe != null) return steamExe;
+        }
+
         var remoteApps = GetRemoteApps();
         var remoteExact = remoteApps.FirstOrDefault(app => NormalizeVoiceName(app.Name) == wanted);
         if (remoteExact != null && (File.Exists(remoteExact.Path) || remoteExact.Path.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase)))
@@ -332,16 +343,14 @@ public partial class MainWindow : Window
     {
         string text = value.ToLowerInvariant()
             .Replace("с тим", "steam")
-            .Replace("стим", "steam")
-            .Replace("стимм", "steam")
-            .Replace("роблокс", "roblox")
-            .Replace("роблокс", "roblox")
             .Replace("дискорд", "discord")
             .Replace("телеграм", "telegram")
             .Replace("макс", "max")
             .Replace("спайди", "spide")
             .Replace("джарвис", "")
             .Replace("jarvis", "");
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"(?<![\\p{L}])стим(а|у|е|ом)?(?![\\p{L}])", "steam");
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"(?<![\\p{L}])роблокс(а|у|ом)?(?![\\p{L}])", "roblox");
         return new string(text.Where(char.IsLetterOrDigit).ToArray());
     }
 
