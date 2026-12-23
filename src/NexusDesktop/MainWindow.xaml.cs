@@ -268,7 +268,7 @@ public partial class MainWindow : Window
         }
 
         foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
-        foreach (var keyPath in new[] { @"Software\Microsoft\\Windows\\CurrentVersion\\Run", @"Software\Microsoft\\Windows\\CurrentVersion\\RunOnce", @"Software\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run" })
+        foreach (var keyPath in new[] { @"Software\Microsoft\Windows\CurrentVersion\Run", @"Software\Microsoft\Windows\CurrentVersion\RunOnce", @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run" })
         {
             try
             {
