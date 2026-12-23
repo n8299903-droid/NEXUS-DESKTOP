@@ -14,5 +14,7 @@
     <PackageReference Include="System.Management" Version="8.0.0" />
     <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="8.0.0" />
       <PackageReference Include="QRCoder" Version="1.6.0" />
+      <PackageReference Include="NAudio" Version="2.2.1" />
+      <PackageReference Include="Vosk" Version="0.3.38" />
   </ItemGroup>
 </Project>
