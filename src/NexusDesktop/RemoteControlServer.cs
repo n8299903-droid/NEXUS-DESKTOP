@@ -100,8 +100,11 @@ public sealed class RemoteControlServer : IDisposable
                     string id = doc.RootElement.GetProperty("id").GetString() ?? "";
                     var app = ReadApps().FirstOrDefault(a => a.Id == id);
                     if (app == null || !File.Exists(app.Path)) { await Respond(stream, 404, "{\"error\":\"Приложение не найдено на ПК\"}", "application/json"); return; }
-                    Process.Start(new ProcessStartInfo(app.Path) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(app.Path)! });
-                    await Respond(stream, 200, JsonSerializer.Serialize(new { ok = true, message = $"{app.Name}: запуск отправлен на компьютер" }), "application/json"); return;
+                    _status($"Запрос с телефона: запуск {app.Name}…");
+                    var started = Process.Start(new ProcessStartInfo(app.Path) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(app.Path)! });
+                    if (started == null) throw new InvalidOperationException("Windows не подтвердила запуск приложения.");
+                    _status($"Приложение запущено с телефона: {app.Name}");
+                    await Respond(stream, 200, JsonSerializer.Serialize(new { ok = true, message = $"{app.Name}: команда запуска выполнена на компьютере {Environment.MachineName}." }), "application/json"); return;
                 }
                 await Respond(stream, 404, "{\"error\":\"Не найдено\"}", "application/json");
             }
