@@ -19,6 +19,9 @@ public partial class MainWindow : Window
     private readonly PerformanceCounter? _cpu;
     private List<ProcessInfo> _processes = new();
     private readonly Dictionary<string, string> _startupLaunchTargets = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Windows.Media.MediaPlayer _musicPlayer = new();
+    private readonly List<string> _musicFiles = new();
+    private int _musicIndex = -1;
     private RemoteControlServer? _remote;
 
     public MainWindow()
@@ -29,6 +32,9 @@ public partial class MainWindow : Window
         _remoteAppsFile = Path.Combine(_dataDir, "remote-apps.json");
         try { _cpu = new PerformanceCounter("Processor", "% Processor Time", "_Total"); _cpu.NextValue(); } catch { }
         _timer.Tick += (_, _) => RefreshSystem();
+        _musicPlayer.Volume = 0.65;
+        _musicPlayer.MediaEnded += (_, _) => Dispatcher.Invoke(PlayNextMusic);
+        _musicPlayer.MediaFailed += (_, args) => Dispatcher.Invoke(() => MusicStatus.Text = "Не удалось воспроизвести файл: " + args.ErrorException?.Message);
         _timer.Start();
     }
 
@@ -45,7 +51,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) { RemoteStatus.Text = "Удалённый пульт не запущен: " + ex.Message; }
     }
-    protected override void OnClosed(EventArgs e) { _remote?.Dispose(); base.OnClosed(e); }
+    protected override void OnClosed(EventArgs e) { _remote?.Dispose(); _musicPlayer.Close(); base.OnClosed(e); }
     private void Refresh_Click(object sender, RoutedEventArgs e) { RefreshSystem(); StatusText.Text = "Данные обновлены"; }
     private void RefreshSystem()
     {
@@ -88,7 +94,7 @@ public partial class MainWindow : Window
 
     private void ShowPage(string title, string subtitle, StackPanel page)
     {
-        OverviewPage.Visibility = MonitorPage.Visibility = MaintenancePage.Visibility = StartupPage.Visibility = ProcessesPage.Visibility = NotesPage.Visibility = RemotePage.Visibility = Visibility.Collapsed;
+        OverviewPage.Visibility = MonitorPage.Visibility = MaintenancePage.Visibility = StartupPage.Visibility = ProcessesPage.Visibility = NotesPage.Visibility = MusicPage.Visibility = RemotePage.Visibility = Visibility.Collapsed;
         page.Opacity = 0;
         page.Visibility = Visibility.Visible;
         PageTitle.Text = title;
@@ -98,8 +104,9 @@ public partial class MainWindow : Window
                      page == MaintenancePage ? NavMaintenanceButton :
                      page == StartupPage ? NavStartupButton :
                      page == ProcessesPage ? NavProcessesButton :
-                     page == NotesPage ? NavNotesButton : NavRemoteButton;
-        foreach (var button in new[] { NavOverviewButton, NavMonitorButton, NavMaintenanceButton, NavStartupButton, NavProcessesButton, NavNotesButton, NavRemoteButton })
+                     page == NotesPage ? NavNotesButton :
+                     page == MusicPage ? NavMusicButton : NavRemoteButton;
+        foreach (var button in new[] { NavOverviewButton, NavMonitorButton, NavMaintenanceButton, NavStartupButton, NavProcessesButton, NavNotesButton, NavMusicButton, NavRemoteButton })
         {
             button.Background = button == active ? new SolidColorBrush(Color.FromRgb(58, 43, 82)) : Brushes.Transparent;
             button.Foreground = button == active ? Brushes.White : new SolidColorBrush(Color.FromRgb(205, 197, 220));
@@ -112,6 +119,7 @@ public partial class MainWindow : Window
     private void NavStartup(object s, RoutedEventArgs e) { ShowPage("Автозагрузка", "Контролируй приложения, запускающиеся вместе с Windows.", StartupPage); LoadStartup(); }
     private void NavProcesses(object s, RoutedEventArgs e) { ShowPage("Процессы", "Смотри, что сейчас работает на компьютере.", ProcessesPage); LoadProcesses(); }
     private void NavNotes(object s, RoutedEventArgs e) => ShowPage("Заметки и задачи", "Твои записи хранятся локально.", NotesPage);
+    private void NavMusic(object s, RoutedEventArgs e) => ShowPage("Музыка", "Локальный музыкальный плеер NEXUS.", MusicPage);
     private void NavRemote(object s, RoutedEventArgs e) { ShowPage("Панель администратора", "Настрой приложения и подключи телефон через QR-код.", RemotePage); LoadRemoteApps(); }
 
 
@@ -493,5 +501,69 @@ public partial class MainWindow : Window
         foreach (var note in File.ReadAllText(_notesFile).Split(Environment.NewLine + Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Reverse())
             NotesList.Items.Add(note.Trim());
     }
+    private void DeleteNote_Click(object sender, RoutedEventArgs e)
+    {
+        if (NotesList.SelectedItem is not string selected)
+        {
+            MessageBox.Show(this, "Сначала выбери заметку в списке.", "NEXUS DESKTOP", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (!File.Exists(_notesFile)) return;
+        var notes = File.ReadAllText(_notesFile)
+            .Split(Environment.NewLine + Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+            .Select(note => note.Trim())
+            .Where(note => !string.Equals(note, selected.Trim(), StringComparison.Ordinal))
+            .ToList();
+        File.WriteAllText(_notesFile, string.Join(Environment.NewLine + Environment.NewLine, notes));
+        LoadNotes();
+        StatusText.Text = "Заметка удалена";
+    }
+
+    private void AddMusic_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Добавить аудиофайлы", Filter = "Аудиофайлы|*.mp3;*.wav;*.wma;*.m4a;*.aac;*.flac|Все файлы|*.*", Multiselect = true };
+        if (dialog.ShowDialog(this) != true) return;
+        foreach (var file in dialog.FileNames) if (!_musicFiles.Contains(file, StringComparer.OrdinalIgnoreCase)) _musicFiles.Add(file);
+        RefreshMusicList();
+        MusicStatus.Text = $"В списке треков: {_musicFiles.Count}";
+    }
+    private void ClearMusic_Click(object sender, RoutedEventArgs e)
+    {
+        _musicPlayer.Stop(); _musicFiles.Clear(); _musicIndex = -1; RefreshMusicList();
+        MusicNowPlaying.Text = "Ничего не воспроизводится"; MusicStatus.Text = "Список очищен.";
+    }
+    private void RefreshMusicList()
+    {
+        MusicList.ItemsSource = null;
+        MusicList.ItemsSource = _musicFiles.Select(Path.GetFileName).ToList();
+        if (_musicIndex >= 0 && _musicIndex < _musicFiles.Count) MusicList.SelectedIndex = _musicIndex;
+    }
+    private void PlayMusicAt(int index)
+    {
+        if (_musicFiles.Count == 0) { MusicStatus.Text = "Сначала добавь аудиофайлы."; return; }
+        _musicIndex = (index + _musicFiles.Count) % _musicFiles.Count;
+        try
+        {
+            _musicPlayer.Stop();
+            _musicPlayer.Open(new Uri(_musicFiles[_musicIndex], UriKind.Absolute));
+            _musicPlayer.Play();
+            MusicNowPlaying.Text = Path.GetFileNameWithoutExtension(_musicFiles[_musicIndex]);
+            MusicStatus.Text = "Воспроизведение";
+            MusicList.SelectedIndex = _musicIndex;
+        }
+        catch (Exception ex) { MusicStatus.Text = "Ошибка воспроизведения: " + ex.Message; }
+    }
+    private void PlayNextMusic() { if (_musicFiles.Count > 0) PlayMusicAt(_musicIndex + 1); }
+    private void PlayMusic_Click(object sender, RoutedEventArgs e)
+    {
+        if (_musicIndex < 0) PlayMusicAt(MusicList.SelectedIndex >= 0 ? MusicList.SelectedIndex : 0);
+        else { _musicPlayer.Play(); MusicStatus.Text = "Воспроизведение"; }
+    }
+    private void PauseMusic_Click(object sender, RoutedEventArgs e) { _musicPlayer.Pause(); MusicStatus.Text = "Пауза"; }
+    private void StopMusic_Click(object sender, RoutedEventArgs e) { _musicPlayer.Stop(); MusicStatus.Text = "Остановлено"; }
+    private void PreviousMusic_Click(object sender, RoutedEventArgs e) => PlayMusicAt(_musicIndex - 1);
+    private void NextMusic_Click(object sender, RoutedEventArgs e) => PlayNextMusic();
+    private void MusicList_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e) { if (MusicList.SelectedIndex >= 0) PlayMusicAt(MusicList.SelectedIndex); }
+
     private sealed record ProcessInfo(int Id, string Name, long Memory, string WindowTitle);
 }
