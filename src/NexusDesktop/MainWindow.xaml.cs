@@ -175,6 +175,34 @@ public partial class MainWindow : Window
             : "Новых приложений не найдено. Можно добавить EXE вручную.";
     }
 
+    private void AddRemoteShortcut_Click(object sender, RoutedEventArgs e)
+    {
+        string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        var dialog = new OpenFileDialog
+        {
+            Title = "Выбери ярлык Windows с рабочего стола",
+            Filter = "Ярлыки Windows (*.lnk)|*.lnk",
+            InitialDirectory = Directory.Exists(desktop) ? desktop : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        string suggested = Path.GetFileNameWithoutExtension(dialog.FileName);
+        string? name = Microsoft.VisualBasic.Interaction.InputBox("Как назвать кнопку на телефоне?", "Добавить ярлык", suggested);
+        if (string.IsNullOrWhiteSpace(name)) return;
+
+        var apps = GetRemoteApps();
+        if (apps.Any(a => string.Equals(a.Path, dialog.FileName, StringComparison.OrdinalIgnoreCase)))
+        {
+            MessageBox.Show(this, "Этот ярлык уже добавлен в NEXUS.", "NEXUS", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        apps.Add(new RemoteApp(Guid.NewGuid().ToString("N"), name.Trim(), dialog.FileName));
+        SaveRemoteApps(apps);
+        LoadRemoteApps();
+        RemoteStatus.Text = $"Ярлык «{name.Trim()}» добавлен. Обнови список на телефоне.";
+    }
+
     private void AddRemoteApp_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Title = "Выбери EXE или ярлык приложения", Filter = "Программы и ярлыки (*.exe;*.lnk)|*.exe;*.lnk|Программы (*.exe)|*.exe|Ярлыки (*.lnk)|*.lnk", CheckFileExists = true };
