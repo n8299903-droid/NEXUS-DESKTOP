@@ -27,6 +27,7 @@ class MainActivity : Activity() {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private lateinit var root: LinearLayout
     private lateinit var status: TextView
+    private lateinit var appsContainer: LinearLayout
     private var baseUrl = ""
     private var token = ""
     private val prefs by lazy {
@@ -161,6 +162,8 @@ class MainActivity : Activity() {
         status.text = "Подключено к $pc. Привязка сохранена на этом телефоне."
         root.removeViews(2, root.childCount - 2)
         root.addView(actionButton("ОБНОВИТЬ СПИСОК ПРИЛОЖЕНИЙ") { loadApps() })
+        appsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(appsContainer)
         root.addView(actionButton("ГРОМКОСТЬ −") { changeVolume(-5) })
         root.addView(actionButton("ГРОМКОСТЬ +") { changeVolume(5) })
         root.addView(actionButton("ЗВУК ВКЛ / ВЫКЛ") { toggleMute() })
@@ -177,10 +180,11 @@ class MainActivity : Activity() {
                 val arr = request("/apps", null, token).let { JSONArray(it.toString()) }
                 runOnUiThread {
                     status.text = "Подключено. Доступно программ: ${arr.length()}"
+                    appsContainer.removeAllViews()
                     for (i in 0 until arr.length()) {
                         val app = arr.getJSONObject(i)
                         if (!app.optBoolean("available")) continue
-                        root.addView(actionButton("▶  ${app.optString("name")} — запустить") {
+                        appsContainer.addView(actionButton("▶  ${app.optString("name")} — запустить") {
                             worker.execute {
                                 try {
                                     request("/launch", JSONObject().put("id", app.getString("id")), token)
@@ -192,6 +196,22 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) { runOnUiThread { status.text = "Ошибка списка: ${e.message}" } }
         }
+    }
+
+    private fun requestArray(path: String, auth: String): JSONArray {
+        val conn = (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 5000; readTimeout = 7000; requestMethod = "GET"
+            setRequestProperty("Authorization", "Bearer $auth")
+        }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = stream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        if (code !in 200..299) {
+            val error = try { JSONObject(text).optString("error", "HTTP $code") } catch (_: Exception) { "HTTP $code" }
+            throw IllegalStateException(error)
+        }
+        return JSONArray(text)
     }
 
     private fun changeVolume(delta: Int) {
