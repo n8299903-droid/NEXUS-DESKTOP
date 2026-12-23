@@ -673,10 +673,22 @@ public partial class MainWindow : Window
     }
     private void AnimateParticles()
     {
-        if(!IsLoaded||EffectsCanvas.Visibility!=Visibility.Visible)return;
-        int effect=Math.Clamp(EffectCombo?.SelectedIndex ?? 1,0,4); if(effect==0||effect==4)return;
-        double w=Math.Max(EffectsCanvas.ActualWidth,900),h=Math.Max(EffectsCanvas.ActualHeight,650);
-        foreach(var p in _particles) { double px=Canvas.GetLeft(p.Shape)+p.Drift,py=Canvas.GetTop(p.Shape)+p.Speed; p.Angle+=p.RotationSpeed; if(effect==3)px+=Math.Sin(p.Angle/24)*.8; Canvas.SetLeft(p.Shape,px); Canvas.SetTop(p.Shape,py); p.Shape.RenderTransform=new RotateTransform(p.Angle); if(py>h+30||px< -30||px>w+30)ResetParticle(p,false); }
+        if (!IsLoaded) return;
+        int effect = Math.Clamp(EffectCombo?.SelectedIndex ?? 1, 0, 4);
+        if (EffectsCanvas.Visibility == Visibility.Visible && effect != 0 && effect != 4)
+        {
+            double w = Math.Max(EffectsCanvas.ActualWidth, 900), h = Math.Max(EffectsCanvas.ActualHeight, 650);
+            foreach (var p in _particles)
+            {
+                double px = Canvas.GetLeft(p.Shape) + p.Drift, py = Canvas.GetTop(p.Shape) + p.Speed;
+                p.Angle += p.RotationSpeed;
+                if (effect == 3) px += Math.Sin(p.Angle / 24) * .8;
+                Canvas.SetLeft(p.Shape, px); Canvas.SetTop(p.Shape, py);
+                p.Shape.RenderTransform = new RotateTransform(p.Angle);
+                if (py > h + 30 || px < -30 || px > w + 30) ResetParticle(p, false);
+            }
+        }
+        // Preview animations keep running even when the desktop effect is disabled.
         foreach (var p in _previewParticles)
         {
             p.Y += p.Speed; p.X += p.Drift;
@@ -684,14 +696,11 @@ public partial class MainWindow : Window
             if (p.Y > 82) { p.Y = -8; p.X = _random.NextDouble() * 120; }
             if (p.X < -12) p.X = 130; if (p.X > 135) p.X = -8;
             p.Angle += p.Effect == 3 ? 1.8 : .3;
-            Canvas.SetLeft(p.Shape,p.X); Canvas.SetTop(p.Shape,p.Y); p.Shape.RenderTransform = new RotateTransform(p.Angle);
+            Canvas.SetLeft(p.Shape, p.X); Canvas.SetTop(p.Shape, p.Y);
+            p.Shape.RenderTransform = new RotateTransform(p.Angle);
         }
     }
-    private sealed class VisualParticle
-    {
-        public Ellipse Shape{get;} public double Speed{get;set;} public double Drift{get;set;} public double Angle{get;set;} public double RotationSpeed{get;}
-        public VisualParticle(Ellipse shape,double speed,double drift,double angle,double rotationSpeed){Shape=shape;Speed=speed;Drift=drift;Angle=angle;RotationSpeed=rotationSpeed;}
-    }
+
     private sealed class PreviewParticle
     {
         public Canvas Canvas { get; } public Ellipse Shape { get; } public int Effect { get; } public double X { get; set; } public double Y { get; set; } public double Speed { get; } public double Drift { get; } public double Angle { get; set; }
