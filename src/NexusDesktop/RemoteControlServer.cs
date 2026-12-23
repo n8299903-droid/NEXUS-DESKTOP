@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Runtime.InteropServices;
 
 namespace NexusDesktop;
 
@@ -130,6 +131,29 @@ public sealed class RemoteControlServer : IDisposable
                         await Respond(stream, 500, JsonSerializer.Serialize(new { error = $"Windows не смогла открыть «{app.Name}». На ПК проверь путь к приложению или заново добавь его ярлык." }), "application/json"); return;
                     }
                 }
+                if (method == "POST" && path == "/power")
+                {
+                    using var doc = JsonDocument.Parse(body);
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("action", out var actionElement) || actionElement.ValueKind != JsonValueKind.String)
+                    { await Respond(stream, 400, JsonSerializer.Serialize(new { error = "Не выбрано действие питания." }), "application/json"); return; }
+                    string action = actionElement.GetString() ?? "";
+                    if (action == "sleep")
+                    {
+                        _status("Телефон запросил переход компьютера в спящий режим.");
+                        bool ok = SetSuspendState(false, false, false);
+                        if (!ok) { await Respond(stream, 500, JsonSerializer.Serialize(new { error = "Windows не смогла перейти в спящий режим. Проверь настройки питания." }), "application/json"); return; }
+                        await Respond(stream, 200, JsonSerializer.Serialize(new { ok = true, message = "Команда перехода в спящий режим отправлена компьютеру." }), "application/json"); return;
+                    }
+                    if (action is "shutdown" or "restart")
+                    {
+                        string args = action == "shutdown" ? "/s /t 0" : "/r /t 0";
+                        _status(action == "shutdown" ? "Телефон запросил выключение компьютера." : "Телефон запросил перезагрузку компьютера.");
+                        var started = Process.Start(new ProcessStartInfo("shutdown.exe", args) { UseShellExecute = false, CreateNoWindow = true });
+                        if (started == null) throw new InvalidOperationException("Windows не приняла команду питания.");
+                        await Respond(stream, 200, JsonSerializer.Serialize(new { ok = true, message = action == "shutdown" ? "Команда выключения отправлена компьютеру." : "Команда перезагрузки отправлена компьютеру." }), "application/json"); return;
+                    }
+                    await Respond(stream, 400, JsonSerializer.Serialize(new { error = "Неизвестная команда питания." }), "application/json"); return;
+                }
                 await Respond(stream, 404, "{\"error\":\"Не найдено\"}", "application/json");
             }
             catch (KeyNotFoundException)
@@ -180,12 +204,13 @@ public sealed class RemoteControlServer : IDisposable
 </style></head><body><main class="wrap"><div class="brand"><div class="logo">N</div><div><b>NEXUS REMOTE</b><small>DESKTOP CONTROL</small></div></div>
 <section class="hero"><div class="eyebrow">ЛИЧНАЯ ПАНЕЛЬ</div><h1>Управление компьютером</h1><div class="muted">Запускай выбранные программы на своём ПК прямо с телефона.</div></section>
 <section class="panel" id="pair"><b>Подключение к компьютеру</b><div class="muted">Введи одноразовый код из NEXUS DESKTOP.</div><div class="inputrow"><input id="pin" inputmode="numeric" maxlength="6" placeholder="••••••"><button onclick="pairNow()">Подключить</button></div></section>
-<section class="panel hidden" id="controls"><b id="pc">Компьютер подключён</b><div class="muted">Это список программ, разрешённых на этом ПК. Нажми «Запустить» — приложение откроется на компьютере, не на телефоне.</div><div class="toolbar"><span class="muted" id="appcount">Загружаю список…</span><button onclick="refreshApps()">↻ Обновить список</button></div><div class="grid" id="apps"></div></section><div id="msg"></div></main>
+<section class="panel hidden" id="controls"><b id="pc">Компьютер подключён</b><div class="muted">Это список программ, разрешённых на этом ПК. Нажми «Запустить» — приложение откроется на компьютере, не на телефоне.</div><div class="toolbar"><span class="muted" id="appcount">Загружаю список…</span><button onclick="refreshApps()">↻ Обновить список</button></div><div class="panel" style="margin-top:14px"><b>Питание компьютера</b><div class="muted" style="margin:5px 0 12px">Команды выполняются на подключённом ПК. Перед выключением и перезагрузкой потребуется подтверждение.</div><div class="grid"><button onclick="power('sleep')">☾ Сон</button><button onclick="power('restart')">↻ Перезагрузка</button><button style="grid-column:1/-1;background:linear-gradient(135deg,#a94c63,#733044)" onclick="power('shutdown')">⏻ Выключить компьютер</button></div></div><div class="grid" id="apps"></div></section><div id="msg"></div></main>
 <script>
 let token=localStorage.getItem('nexusRemoteToken');const $=id=>document.getElementById(id);
 async function pairNow(){try{let r=await fetch('/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:$('pin').value})});let d=await r.json();if(!r.ok)throw Error(d.error);token=d.token;localStorage.setItem('nexusRemoteToken',token);await show()}catch(e){$('msg').textContent=e.message}}
 async function api(path,body){let r=await fetch(path,{method:body?'POST':'GET',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});let d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка запроса');return d}
 async function launch(id){try{$('msg').textContent='Отправляю команду на ПК…';let d=await api('/launch',{id});$('msg').textContent=d.message||'Команда отправлена на компьютер.'}catch(e){$('msg').textContent=e.message}}
+async function power(action){const labels={sleep:'перевести компьютер в спящий режим',restart:'перезагрузить компьютер',shutdown:'выключить компьютер'};if(action!=='sleep'&&!confirm('Точно '+labels[action]+'? Несохранённые данные могут быть потеряны.'))return;if(action==='sleep'&&!confirm('Перевести подключённый компьютер в спящий режим?'))return;try{$('msg').textContent='Отправляю команду питания на ПК…';let d=await api('/power',{action});$('msg').textContent=d.message||'Команда питания отправлена.'}catch(e){$('msg').textContent=e.message}}
 async function refreshApps(){try{let apps=await api('/apps');$('apps').replaceChildren();$('appcount').textContent='Доступно программ: '+apps.length;for(const a of apps){let el=document.createElement('div');el.className='app';let head=document.createElement('div');head.className='apphead';let ico=document.createElement('div');ico.className='appicon';ico.textContent=(a.name||'?').trim().charAt(0).toUpperCase();let title=document.createElement('div');let name=document.createElement('b');name.textContent=a.name||'Приложение без названия';let meta=document.createElement('small');meta.textContent=a.kind||'Приложение';title.append(name,meta);head.append(ico,title);let btn=document.createElement('button');btn.textContent=a.available?'▶ Запустить':'Файл не найден на ПК';btn.disabled=!a.available;btn.onclick=()=>launch(a.id);el.append(head,btn);$('apps').append(el)}if(!apps.length){let empty=document.createElement('div');empty.className='muted';empty.textContent='Список пока пуст. На компьютере открой NEXUS → Панель администратора → «Найти приложения автоматически», затем обнови список здесь.';$('apps').append(empty)}}catch(e){$('msg').textContent=e.message}}
 async function show(){try{let d=await api('/status');$('pc').textContent=d.computer+' · '+d.user;$('pair').classList.add('hidden');$('controls').classList.remove('hidden');await refreshApps()}catch(e){localStorage.removeItem('nexusRemoteToken');token=null;$('msg').textContent=e.message}}
 if(token)show();
