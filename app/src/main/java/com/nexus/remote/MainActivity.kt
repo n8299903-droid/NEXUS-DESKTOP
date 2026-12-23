@@ -9,8 +9,8 @@ import android.widget.*
 import androidx.appcompat.app.AlertDialog
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
-import com.google.zxing.integration.android.IntentIntegrator
-import com.google.zxing.integration.android.IntentResult
+import com.google.zxing.integration.android.ScanContract
+import com.google.zxing.integration.android.ScanOptions
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -30,6 +30,7 @@ class MainActivity : Activity() {
     private lateinit var appsContainer: LinearLayout
     private var baseUrl = ""
     private var token = ""
+    private lateinit var scanLauncher: androidx.activity.result.ActivityResultLauncher<ScanOptions>
     private val prefs by lazy {
         val key = MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
         EncryptedSharedPreferences.create(this, "nexus_secure", key,
@@ -39,6 +40,15 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        scanLauncher = registerForActivityResult(ScanContract()) { result ->
+            try {
+                val contents = result.contents
+                if (!contents.isNullOrBlank()) handleScannedQr(contents)
+                else status.text = "Сканирование отменено."
+            } catch (e: Exception) {
+                status.text = "Ошибка обработки QR: " + (e.message ?: "неизвестная ошибка")
+            }
+        }
         token = prefs.getString("token", "") ?: ""
         baseUrl = prefs.getString("baseUrl", "") ?: ""
         buildHome()
@@ -78,27 +88,34 @@ class MainActivity : Activity() {
     }
 
     private fun scanQr() {
-        IntentIntegrator(this).apply {
-            setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-            setPrompt("Отсканируй QR-код в NEXUS DESKTOP")
-            setBeepEnabled(false); setOrientationLocked(false)
-            initiateScan()
+        try {
+            val options = ScanOptions().apply {
+                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                setPrompt("Отсканируй QR-код в NEXUS DESKTOP")
+                setBeepEnabled(false)
+                setOrientationLocked(false)
+            }
+            scanLauncher.launch(options)
+        } catch (e: Exception) {
+            status.text = "Не удалось открыть сканер: " + (e.message ?: "проверь разрешение камеры")
         }
     }
 
-    @Deprecated("ZXing scanner callback")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        val result: IntentResult? = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
-        if (result != null && !result.contents.isNullOrBlank()) {
-            val scanned = result.contents.trim().trimEnd('/')
-            if (!scanned.startsWith("http://") && !scanned.startsWith("https://")) {
-                status.text = "QR-код не содержит адрес NEXUS. Открой QR из панели администратора на ПК."
-                return
+    private fun handleScannedQr(raw: String) {
+        val scanned = raw.trim()
+        val candidate = try {
+            if (scanned.startsWith("http://") || scanned.startsWith("https://")) scanned
+            else {
+                val obj = JSONObject(scanned)
+                obj.optString("url", obj.optString("address", obj.optString("host", "")))
             }
-            baseUrl = scanned
-            if (token.isNotBlank()) checkSavedPairing() else askPin()
+        } catch (_: Exception) { "" }
+        if (!candidate.startsWith("http://") && !candidate.startsWith("https://")) {
+            status.text = "QR не содержит адрес NEXUS DESKTOP. Открой QR в панели администратора на ПК."
+            return
         }
+        baseUrl = candidate.trimEnd('/')
+        if (token.isNotBlank()) checkSavedPairing() else askPin()
     }
 
     private fun askPin() {
