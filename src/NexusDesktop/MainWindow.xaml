@@ -65,7 +65,7 @@
        <TextBlock Text="Телефон должен быть в той же Wi-Fi сети. После открытия страницы введи одноразовый код ниже." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,14"/>
        <TextBlock Text="Адрес панели (открой на телефоне после сканирования QR)" Foreground="#BFB6D0"/><TextBlock x:Name="RemoteAddress" Text="Определяется…" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,12"/>
        <TextBlock Text="Одноразовый код" Foreground="#BFB6D0"/><TextBlock x:Name="RemotePin" Text="••••••" FontSize="28" FontWeight="Bold" Foreground="#B69AFF" Margin="0,4,0,12"/>
-       <Button Content="Показать QR-код" HorizontalAlignment="Left" Click="ShowQr_Click" Background="#7453C6"/>
+       <WrapPanel><Button Content="Показать QR-код" HorizontalAlignment="Left" Click="ShowQr_Click" Background="#7453C6" Margin="0,0,8,0"/><Button Content="Отозвать привязку телефона" HorizontalAlignment="Left" Click="RevokeRemotePairing_Click" Background="#633B55"/></WrapPanel>
        <Image x:Name="RemoteQrImage" Width="220" Height="220" Stretch="Uniform" Visibility="Collapsed" Margin="0,16,0,0"/>
        <TextBlock x:Name="RemoteStatus" Text="Пульт запускается…" Foreground="#AFA5C5" TextWrapping="Wrap" Margin="0,14,0,0"/>
        <TextBlock Text="Не открывай порт роутера в интернет. Для доступа из другой сети позже настроим безопасное подключение через Tailscale." Foreground="#777087" FontSize="11" TextWrapping="Wrap" Margin="0,16,0,0"/>
