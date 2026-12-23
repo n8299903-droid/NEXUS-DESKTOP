@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Ellipse = System.Windows.Shapes.Ellipse;
 
 namespace NexusDesktop;
@@ -462,6 +463,12 @@ public partial class MainWindow : Window
         try { Process.GetProcessById(item.Id).Kill(); LoadProcesses(); } catch (Exception ex) { MessageBox.Show($"Не удалось завершить процесс: {ex.Message}"); }
     }
 
+    private void OpenTaskManager_Click(object sender, RoutedEventArgs e)
+    {
+        try { Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); }
+        catch (Exception ex) { MessageBox.Show(this, "Не удалось открыть Диспетчер задач: " + ex.Message, "NEXUS", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
     private void Cleanup_Click(object s, RoutedEventArgs e) => RunCleanup();
     private void QuickCleanup(object s, RoutedEventArgs e) { ShowPage("Обслуживание Windows", "Аккуратная очистка без опасных твиков.", MaintenancePage); RunCleanup(); }
     private void RunCleanup()
@@ -588,51 +595,123 @@ public partial class MainWindow : Window
         int effect = Math.Clamp(EffectCombo?.SelectedIndex ?? 1,0,4);
         EffectsCanvas.Visibility = effect == 0 || effect == 4 ? Visibility.Collapsed : Visibility.Visible;
         foreach (var particle in _particles) ResetParticle(particle, true);
-        if (_wallpaperPath.StartsWith("preset:", StringComparison.OrdinalIgnoreCase))
+        if (_wallpaperPath.StartsWith("motion:", StringComparison.OrdinalIgnoreCase) || _wallpaperPath.StartsWith("preset:", StringComparison.OrdinalIgnoreCase))
         {
-            string preset = _wallpaperPath["preset:".Length..];
-            RootLayout.Background = CreatePresetWallpaper(preset);
-            WallpaperStatus.Text = preset switch { "aurora" => "Встроенные обои: Северное сияние · анимированный фоновый перелив", "nebula" => "Встроенные обои: Космос · абстрактная туманность", "ocean" => "Встроенные обои: Океан · глубокие синие оттенки", _ => "Встроенные обои NEXUS" };
+            string style = _wallpaperPath.StartsWith("motion:", StringComparison.OrdinalIgnoreCase) ? _wallpaperPath["motion:".Length..] : "liquid";
+            RootLayout.Background = new SolidColorBrush(Color.FromRgb(7, 8, 18));
+            BuildAnimatedWallpaper(style);
+            if (WallpaperStatus != null) WallpaperStatus.Text = "Анимированные обои " + style.ToUpperInvariant() + " · векторный рендер под разрешение экрана, включая 4K.";
         }
         else if (!string.IsNullOrWhiteSpace(_wallpaperPath) && File.Exists(_wallpaperPath))
         {
+            WallpaperCanvas.Children.Clear();
+            WallpaperCanvas.Visibility = Visibility.Collapsed;
             try
             {
                 var img = new BitmapImage(new Uri(_wallpaperPath));
                 RootLayout.Background = new ImageBrush(img) { Stretch = Stretch.UniformToFill, Opacity = 0.52 };
                 WallpaperStatus.Text = $"Выбрано: {Path.GetFileName(_wallpaperPath)} · {img.PixelWidth}×{img.PixelHeight}";
             }
-            catch { RootLayout.Background = null; WallpaperStatus.Text = "Не удалось загрузить обои. Выбери другое изображение."; }
+            catch { RootLayout.Background = null; WallpaperStatus.Text = "Не удалось загрузить изображение. Выбери другое."; }
         }
-        else { RootLayout.Background = null; if (WallpaperStatus != null) WallpaperStatus.Text = "Обои отключены."; }
+        else
+        {
+            WallpaperCanvas.Children.Clear();
+            WallpaperCanvas.Visibility = Visibility.Collapsed;
+            RootLayout.Background = null;
+            if (WallpaperStatus != null) WallpaperStatus.Text = "Обои отключены.";
+        }
         UpdatePreviewSelection();
         _effectsTimer.Start();
     }
-    private Brush CreatePresetWallpaper(string preset)
+    private void BuildAnimatedWallpaper(string style)
     {
-        Color[] colors = preset switch
+        if (WallpaperCanvas == null) return;
+        double width = Math.Max(900, WallpaperCanvas.ActualWidth);
+        double height = Math.Max(600, WallpaperCanvas.ActualHeight);
+        Color background;
+        Color[] colors;
+        switch (style.ToLowerInvariant())
         {
-            "nebula" => new[] { Color.FromRgb(8, 8, 28), Color.FromRgb(47, 28, 91), Color.FromRgb(115, 64, 148), Color.FromRgb(20, 33, 75) },
-            "ocean" => new[] { Color.FromRgb(4, 18, 38), Color.FromRgb(8, 75, 105), Color.FromRgb(31, 143, 156), Color.FromRgb(8, 39, 73) },
-            _ => new[] { Color.FromRgb(5, 17, 34), Color.FromRgb(25, 82, 91), Color.FromRgb(105, 75, 154), Color.FromRgb(8, 37, 57) }
-        };
-        var group = new DrawingGroup();
-        var background = new LinearGradientBrush(colors[0], colors[1], 35);
-        background.GradientStops.Add(new GradientStop(colors[2], 0.62));
-        background.GradientStops.Add(new GradientStop(colors[3], 1));
-        group.Children.Add(new GeometryDrawing(background, null, new RectangleGeometry(new Rect(0, 0, 1600, 900))));
-        void AddGlow(double x, double y, double rx, double ry, Color color)
-        {
-            var glow = new RadialGradientBrush();
-            glow.GradientStops.Add(new GradientStop(Color.FromArgb(175, color.R, color.G, color.B), 0));
-            glow.GradientStops.Add(new GradientStop(Color.FromArgb(75, color.R, color.G, color.B), 0.42));
-            glow.GradientStops.Add(new GradientStop(Color.FromArgb(0, color.R, color.G, color.B), 1));
-            group.Children.Add(new GeometryDrawing(glow, null, new EllipseGeometry(new Point(x, y), rx, ry)));
+            case "neon":
+                background = Color.FromRgb(5, 5, 17);
+                colors = new[] { Color.FromRgb(50, 105, 255), Color.FromRgb(171, 65, 255), Color.FromRgb(255, 54, 158), Color.FromRgb(42, 226, 255), Color.FromRgb(115, 77, 255) };
+                break;
+            case "silk":
+                background = Color.FromRgb(13, 12, 18);
+                colors = new[] { Color.FromRgb(232, 183, 125), Color.FromRgb(193, 205, 220), Color.FromRgb(107, 151, 185), Color.FromRgb(239, 133, 119), Color.FromRgb(140, 123, 177) };
+                break;
+            case "prism":
+                background = Color.FromRgb(7, 10, 22);
+                colors = new[] { Color.FromRgb(67, 225, 255), Color.FromRgb(155, 103, 255), Color.FromRgb(255, 91, 190), Color.FromRgb(105, 255, 193), Color.FromRgb(255, 187, 94) };
+                break;
+            default:
+                background = Color.FromRgb(6, 9, 20);
+                colors = new[] { Color.FromRgb(61, 190, 255), Color.FromRgb(126, 104, 255), Color.FromRgb(255, 116, 196), Color.FromRgb(75, 245, 213), Color.FromRgb(184, 224, 255) };
+                break;
         }
-        AddGlow(360, 310, 520, 390, colors[2]);
-        AddGlow(1120, 610, 610, 420, colors[1]);
-        AddGlow(preset == "ocean" ? 850 : 720, 120, 420, 230, colors[3]);
-        return new DrawingBrush(group) { Stretch = Stretch.UniformToFill, Opacity = 0.92 };
+
+        WallpaperCanvas.Children.Clear();
+        WallpaperCanvas.Visibility = Visibility.Visible;
+        WallpaperCanvas.Background = new LinearGradientBrush(background, Color.FromRgb(12, 13, 31), 38);
+        var random = new Random(style.GetHashCode());
+        for (int i = 0; i < 8; i++)
+        {
+            Color color = colors[i % colors.Length];
+            double diameter = width * (0.25 + random.NextDouble() * 0.34);
+            var glow = new Ellipse
+            {
+                Width = diameter,
+                Height = diameter * (0.52 + random.NextDouble() * 0.45),
+                Opacity = 0.34 + random.NextDouble() * 0.18,
+                Fill = new RadialGradientBrush(new GradientStopCollection
+                {
+                    new GradientStop(Color.FromArgb(230, color.R, color.G, color.B), 0),
+                    new GradientStop(Color.FromArgb(105, color.R, color.G, color.B), 0.38),
+                    new GradientStop(Color.FromArgb(0, color.R, color.G, color.B), 1)
+                }),
+                RenderTransformOrigin = new Point(0.5, 0.5)
+            };
+            var motion = new TranslateTransform();
+            glow.RenderTransform = motion;
+            Canvas.SetLeft(glow, random.NextDouble() * width - diameter * 0.35);
+            Canvas.SetTop(glow, random.NextDouble() * height - diameter * 0.25);
+            WallpaperCanvas.Children.Add(glow);
+            var duration = TimeSpan.FromSeconds(13 + random.Next(0, 13));
+            motion.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-width * 0.075, width * 0.075, new Duration(duration)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
+            motion.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(height * 0.055, -height * 0.055, new Duration(TimeSpan.FromSeconds(17 + random.Next(0, 12)))) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
+        }
+
+        for (int i = 0; i < 4; i++)
+        {
+            Color a = colors[i % colors.Length];
+            Color b = colors[(i + 2) % colors.Length];
+            var figure = new PathFigure(new Point(-width * 0.1, height * (0.22 + i * 0.17)), new PathSegment[]
+            {
+                new BezierSegment(
+                    new Point(width * 0.22, height * (0.02 + i * 0.16)),
+                    new Point(width * 0.54, height * (0.58 + i * 0.06)),
+                    new Point(width * 1.1, height * (0.20 + i * 0.17)), true)
+            }, false);
+            var ribbon = new System.Windows.Shapes.Path
+            {
+                Data = new PathGeometry(new[] { figure }),
+                Stroke = new LinearGradientBrush(Color.FromArgb(0, a.R, a.G, a.B), Color.FromArgb(170, b.R, b.G, b.B), 0),
+                StrokeThickness = Math.Max(3, width * 0.0035),
+                Opacity = 0.42,
+                IsHitTestVisible = false,
+                RenderTransform = new TranslateTransform()
+            };
+            WallpaperCanvas.Children.Add(ribbon);
+            var transform = (TranslateTransform)ribbon.RenderTransform;
+            transform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-height * 0.045, height * 0.045, new Duration(TimeSpan.FromSeconds(19 + i * 3))) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
+        }
+    }
+
+    private void WallpaperCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_wallpaperPath.StartsWith("motion:", StringComparison.OrdinalIgnoreCase))
+            BuildAnimatedWallpaper(_wallpaperPath["motion:".Length..]);
     }
 
     private async void NetworkDiagnostics_Click(object sender, RoutedEventArgs e)
@@ -657,9 +736,9 @@ public partial class MainWindow : Window
     private void ApplyPresetWallpaper_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button button || button.Tag is not string preset) return;
-        _wallpaperPath = "preset:" + preset;
+        _wallpaperPath = "motion:" + preset;
         ApplyAppearance();
-        AppearanceStatus.Text = "Встроенные обои применены. Нажми «Применить и сохранить», чтобы закрепить выбор.";
+        AppearanceStatus.Text = "Анимированный фон включён. Нажми «Применить и сохранить», чтобы закрепить выбор.";
     }
 
     private void BuildEffectPreviews()
