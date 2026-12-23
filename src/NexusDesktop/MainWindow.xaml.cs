@@ -316,12 +316,23 @@ public partial class MainWindow : Window
         }
         try
         {
-            if (target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
-                Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+            if (target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(target))
+            {
+                // Explorer reliably delegates Start Menu and packaged-app shortcuts to the Windows shell.
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\\"{target}\\"") { UseShellExecute = true });
+            }
             else if (File.Exists(target) && target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
                 Process.Start(new ProcessStartInfo(target) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(target)! });
+            }
+            else if (target.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase))
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", target) { UseShellExecute = true });
+            }
             else
-                throw new FileNotFoundException("Не удалось найти исполняемый файл или ярлык.", target);
+            {
+                throw new FileNotFoundException("Файл запуска больше не найден. Нажми «Найти программы автозагрузки», чтобы обновить список.", target);
+            }
             StatusText.Text = $"Команда запуска отправлена: {Path.GetFileNameWithoutExtension(target)}";
         }
         catch (Exception ex)
