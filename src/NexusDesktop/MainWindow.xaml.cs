@@ -338,7 +338,7 @@ public partial class MainWindow : Window
         {
             string path = target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) || File.Exists(target) ? target : "";
             if (path.Length == 0) throw new FileNotFoundException("Файл не найден.", target);
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\") { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Не удалось открыть расположение", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
