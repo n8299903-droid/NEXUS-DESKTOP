@@ -2,6 +2,7 @@ using Microsoft.Win32;
 using System.Diagnostics;
 using System.IO;
 using System.Management;
+using System.Net.NetworkInformation;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -175,7 +176,7 @@ public partial class MainWindow : Window
 
     private void AddRemoteApp_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Title = "Выбери EXE-файл приложения", Filter = "Программы (*.exe)|*.exe", CheckFileExists = true };
+        var dialog = new OpenFileDialog { Title = "Выбери EXE или ярлык приложения", Filter = "Программы и ярлыки (*.exe;*.lnk)|*.exe;*.lnk|Программы (*.exe)|*.exe|Ярлыки (*.lnk)|*.lnk", CheckFileExists = true };
         if (dialog.ShowDialog(this) != true) return;
         string[] names = { "Discord", "Roblox", "MAX", "Telegram", "VPN Happ" };
         string suggested = names.FirstOrDefault(n => Path.GetFileName(dialog.FileName).Contains(n, StringComparison.OrdinalIgnoreCase)) ?? Path.GetFileNameWithoutExtension(dialog.FileName);
@@ -188,7 +189,7 @@ public partial class MainWindow : Window
     private void EditRemoteApp_Click(object sender, RoutedEventArgs e)
     {
         if (RemoteAppsList.SelectedItem is not RemoteApp selected) { MessageBox.Show("Сначала выбери приложение."); return; }
-        var dialog = new OpenFileDialog { Title = "Выбери EXE-файл", Filter = "Программы (*.exe)|*.exe", CheckFileExists = true, FileName = selected.Path };
+        var dialog = new OpenFileDialog { Title = "Выбери EXE или ярлык", Filter = "Программы и ярлыки (*.exe;*.lnk)|*.exe;*.lnk", CheckFileExists = true, FileName = selected.Path };
         string path = selected.Path;
         if (dialog.ShowDialog(this) == true) path = dialog.FileName;
         string? name = Microsoft.VisualBasic.Interaction.InputBox("Название приложения:", "Изменить приложение", selected.Name);
@@ -587,19 +588,80 @@ public partial class MainWindow : Window
         int effect = Math.Clamp(EffectCombo?.SelectedIndex ?? 1,0,4);
         EffectsCanvas.Visibility = effect == 0 || effect == 4 ? Visibility.Collapsed : Visibility.Visible;
         foreach (var particle in _particles) ResetParticle(particle, true);
-        if (!string.IsNullOrWhiteSpace(_wallpaperPath) && File.Exists(_wallpaperPath))
+        if (_wallpaperPath.StartsWith("preset:", StringComparison.OrdinalIgnoreCase))
         {
-            try { RootLayout.Background = new ImageBrush(new BitmapImage(new Uri(_wallpaperPath))) { Stretch = Stretch.UniformToFill, Opacity = 0.42 }; }
-            catch { RootLayout.Background = null; }
+            string preset = _wallpaperPath["preset:".Length..];
+            RootLayout.Background = CreatePresetWallpaper(preset);
+            WallpaperStatus.Text = preset switch { "aurora" => "Встроенные обои: Северное сияние · анимированный фоновый перелив", "nebula" => "Встроенные обои: Космос · абстрактная туманность", "ocean" => "Встроенные обои: Океан · глубокие синие оттенки", _ => "Встроенные обои NEXUS" };
         }
-        else RootLayout.Background = null;
-        if (!string.IsNullOrWhiteSpace(_wallpaperPath) && File.Exists(_wallpaperPath))
+        else if (!string.IsNullOrWhiteSpace(_wallpaperPath) && File.Exists(_wallpaperPath))
         {
-            try { var img = new BitmapImage(new Uri(_wallpaperPath)); WallpaperStatus.Text = $"Выбрано: {Path.GetFileName(_wallpaperPath)} · {img.PixelWidth}×{img.PixelHeight}"; } catch { }
+            try
+            {
+                var img = new BitmapImage(new Uri(_wallpaperPath));
+                RootLayout.Background = new ImageBrush(img) { Stretch = Stretch.UniformToFill, Opacity = 0.52 };
+                WallpaperStatus.Text = $"Выбрано: {Path.GetFileName(_wallpaperPath)} · {img.PixelWidth}×{img.PixelHeight}";
+            }
+            catch { RootLayout.Background = null; WallpaperStatus.Text = "Не удалось загрузить обои. Выбери другое изображение."; }
         }
+        else { RootLayout.Background = null; if (WallpaperStatus != null) WallpaperStatus.Text = "Обои отключены."; }
         UpdatePreviewSelection();
         _effectsTimer.Start();
     }
+    private Brush CreatePresetWallpaper(string preset)
+    {
+        Color[] colors = preset switch
+        {
+            "nebula" => new[] { Color.FromRgb(8, 8, 28), Color.FromRgb(47, 28, 91), Color.FromRgb(115, 64, 148), Color.FromRgb(20, 33, 75) },
+            "ocean" => new[] { Color.FromRgb(4, 18, 38), Color.FromRgb(8, 75, 105), Color.FromRgb(31, 143, 156), Color.FromRgb(8, 39, 73) },
+            _ => new[] { Color.FromRgb(5, 17, 34), Color.FromRgb(25, 82, 91), Color.FromRgb(105, 75, 154), Color.FromRgb(8, 37, 57) }
+        };
+        var group = new DrawingGroup();
+        var background = new LinearGradientBrush(colors[0], colors[1], 35);
+        background.GradientStops.Add(new GradientStop(colors[2], 0.62));
+        background.GradientStops.Add(new GradientStop(colors[3], 1));
+        group.Children.Add(new GeometryDrawing(background, null, new RectangleGeometry(new Rect(0, 0, 1600, 900))));
+        void AddGlow(double x, double y, double rx, double ry, Color color)
+        {
+            var glow = new RadialGradientBrush();
+            glow.GradientStops.Add(new GradientStop(Color.FromArgb(175, color.R, color.G, color.B), 0));
+            glow.GradientStops.Add(new GradientStop(Color.FromArgb(75, color.R, color.G, color.B), 0.42));
+            glow.GradientStops.Add(new GradientStop(Color.FromArgb(0, color.R, color.G, color.B), 1));
+            group.Children.Add(new GeometryDrawing(glow, null, new EllipseGeometry(new Point(x, y), rx, ry)));
+        }
+        AddGlow(360, 310, 520, 390, colors[2]);
+        AddGlow(1120, 610, 610, 420, colors[1]);
+        AddGlow(preset == "ocean" ? 850 : 720, 120, 420, 230, colors[3]);
+        return new DrawingBrush(group) { Stretch = Stretch.UniformToFill, Opacity = 0.92 };
+    }
+
+    private async void NetworkDiagnostics_Click(object sender, RoutedEventArgs e)
+    {
+        NetworkDiagnosticsResult.Text = "Проверяю DNS и доступность интернета…";
+        try
+        {
+            var dns = await System.Net.Dns.GetHostAddressesAsync("github.com");
+            using var ping = new Ping();
+            var reply = await ping.SendPingAsync("1.1.1.1", 2500);
+            string latency = reply.Status == IPStatus.Success ? $"{reply.RoundtripTime} мс" : "узел не ответил на ping";
+            NetworkDiagnosticsResult.Text = dns.Length > 0
+                ? $"DNS работает. Интернет: {(reply.Status == IPStatus.Success ? "доступен" : "проверка ping не прошла")} · задержка: {latency}."
+                : "DNS не вернул адреса. Проверь подключение.";
+        }
+        catch (Exception ex)
+        {
+            NetworkDiagnosticsResult.Text = $"Проверка не завершена: {ex.Message}";
+        }
+    }
+
+    private void ApplyPresetWallpaper_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.Tag is not string preset) return;
+        _wallpaperPath = "preset:" + preset;
+        ApplyAppearance();
+        AppearanceStatus.Text = "Встроенные обои применены. Нажми «Применить и сохранить», чтобы закрепить выбор.";
+    }
+
     private void BuildEffectPreviews()
     {
         EffectPreviewGrid.Children.Clear(); _previewParticles.Clear();
