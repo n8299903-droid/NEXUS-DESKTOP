@@ -279,9 +279,9 @@ public partial class MainWindow : Window
                     string command = Convert.ToString(key.GetValue(name)) ?? "";
                     string target = ExtractExecutable(command);
                     if (target.Length > 0)
-                        entries[target] = $"РЕЕСТР  |  {name}\\n{target}";
+                        entries[target] = $"РЕЕСТР  |  {name}\n{target}";
                     else if (command.Length > 0)
-                        entries[$"{hive.Name}\\{keyPath}\\{name}"] = $"РЕЕСТР  |  {name}\\n{command}";
+                        entries[$"{hive.Name}\\{keyPath}\\{name}"] = $"РЕЕСТР  |  {name}\n{command}";
                 }
             }
             catch { }
@@ -318,7 +318,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"Не удалось запустить приложение.\\n{ex.Message}", "Ошибка запуска", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, $"Не удалось запустить приложение.\n{ex.Message}", "Ошибка запуска", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
