@@ -216,5 +216,12 @@ async function show(){try{let d=await api('/status');$('pc').textContent=d.compu
 if(token)show();
 </script></body></html>
 """;
+    [DllImport("powrprof.dll", SetLastError = true, EntryPoint = "SetSuspendState")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool SetSuspendState(
+        [MarshalAs(UnmanagedType.U1)] bool hibernate,
+        [MarshalAs(UnmanagedType.U1)] bool forceCritical,
+        [MarshalAs(UnmanagedType.U1)] bool disableWakeEvent);
+
     public void Dispose() { _stop.Cancel(); try { _listener.Stop(); } catch { } _listener.Dispose(); _stop.Dispose(); }
 }
