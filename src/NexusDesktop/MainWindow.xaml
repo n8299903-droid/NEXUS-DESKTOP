@@ -86,12 +86,12 @@
       <StackPanel>
        <TextBlock Text="NEXUS VOICE · OFFLINE" Foreground="#B69AFF" FontSize="10" FontWeight="Bold"/>
        <TextBlock Text="Голосовой помощник Джарвис" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5"/>
-       <TextBlock Text="Распознавание русского языка работает прямо на этом компьютере. Голос не отправляется на серверы. Для первой установки потребуется скачать модель примерно 45 МБ." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,18"/>
+       <TextBlock Text="Русская и английская речь распознаются локально на этом компьютере. Голос не отправляется на серверы. При первой установке скачиваются две модели (около 100 МБ суммарно)." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,18"/>
        <Border Background="#211B32" BorderBrush="#4B3A67" BorderThickness="1" CornerRadius="14" Padding="16" Margin="0,0,0,14">
         <StackPanel>
          <TextBlock Text="КЛЮЧЕВОЕ СЛОВО" Foreground="#C5A8FF" FontSize="10" FontWeight="Bold"/>
-         <TextBlock Text="«Джарвис»" FontSize="25" FontWeight="SemiBold" Margin="0,5,0,4"/>
-         <TextBlock Text="Скажи «Джарвис», дождись сигнала-подтверждения и произнеси команду, например: «Запусти Roblox»." Foreground="#928AA2" TextWrapping="Wrap"/>
+         <TextBlock Text="«Джарвис» или «Jarvis»" FontSize="25" FontWeight="SemiBold" Margin="0,5,0,4"/>
+         <TextBlock Text="Скажи «Джарвис» или «Jarvis», затем команду по-русски или по-английски: «Открой Steam» / “Open Steam”. Джарвис будет отвечать голосом, если в Windows установлен голосовой движок." Foreground="#928AA2" TextWrapping="Wrap"/>
         </StackPanel>
        </Border>
        <WrapPanel Margin="0,0,0,12">
