@@ -1,6 +1,5 @@
 package com.nexus.remote
 
-import android.app.Activity
 import android.os.Bundle
 import android.graphics.Color
 import android.view.Gravity
@@ -9,8 +8,9 @@ import android.widget.*
 import androidx.appcompat.app.AlertDialog
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
-import com.google.zxing.integration.android.ScanContract
-import com.google.zxing.integration.android.ScanOptions
+import androidx.activity.ComponentActivity
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -21,7 +21,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val client = OkHttpClient()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
