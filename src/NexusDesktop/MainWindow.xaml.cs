@@ -722,7 +722,7 @@ public partial class MainWindow : Window
             var dns = await System.Net.Dns.GetHostAddressesAsync("github.com");
             using var ping = new Ping();
             var reply = await ping.SendPingAsync("1.1.1.1", 2500);
-            string latency = reply.Status == IPStatus.Success ? $"{reply.RoundtripTime} мс" : "узел не ответил на ping";
+            string latency = reply.Status == IPStatus.Success ? (reply.RoundtripTime == 0 ? "менее 1 мс" : $"{reply.RoundtripTime} мс") : "узел не ответил на ping";
             NetworkDiagnosticsResult.Text = dns.Length > 0
                 ? $"DNS работает. Интернет: {(reply.Status == IPStatus.Success ? "доступен" : "проверка ping не прошла")} · задержка: {latency}."
                 : "DNS не вернул адреса. Проверь подключение.";
