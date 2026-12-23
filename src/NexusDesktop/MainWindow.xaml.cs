@@ -88,7 +88,22 @@ public partial class MainWindow : Window
     private void ShowPage(string title, string subtitle, StackPanel page)
     {
         OverviewPage.Visibility = MonitorPage.Visibility = MaintenancePage.Visibility = StartupPage.Visibility = ProcessesPage.Visibility = NotesPage.Visibility = RemotePage.Visibility = Visibility.Collapsed;
-        page.Visibility = Visibility.Visible; PageTitle.Text = title; PageSubtitle.Text = subtitle;
+        page.Opacity = 0;
+        page.Visibility = Visibility.Visible;
+        PageTitle.Text = title;
+        PageSubtitle.Text = subtitle;
+        var active = page == OverviewPage ? NavOverviewButton :
+                     page == MonitorPage ? NavMonitorButton :
+                     page == MaintenancePage ? NavMaintenanceButton :
+                     page == StartupPage ? NavStartupButton :
+                     page == ProcessesPage ? NavProcessesButton :
+                     page == NotesPage ? NavNotesButton : NavRemoteButton;
+        foreach (var button in new[] { NavOverviewButton, NavMonitorButton, NavMaintenanceButton, NavStartupButton, NavProcessesButton, NavNotesButton, NavRemoteButton })
+        {
+            button.Background = button == active ? new SolidColorBrush(Color.FromRgb(58, 43, 82)) : Brushes.Transparent;
+            button.Foreground = button == active ? Brushes.White : new SolidColorBrush(Color.FromRgb(205, 197, 220));
+        }
+        page.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
     }
     private void NavOverview(object s, RoutedEventArgs e) => ShowPage("Добро пожаловать домой", "Всё важное о твоём компьютере — в одном месте.", OverviewPage);
     private void NavMonitor(object s, RoutedEventArgs e) => ShowPage("Мониторинг системы", "Наблюдай за нагрузкой в реальном времени.", MonitorPage);
@@ -160,35 +175,143 @@ public partial class MainWindow : Window
         catch (Exception ex) { RemoteStatus.Text = "Не удалось создать QR: " + ex.Message; }
     }
 
-    private void LoadStartup()
+    private void LoadStartup(object? sender = null, RoutedEventArgs? e = null)
     {
+        if (StartupList == null) return;
         StartupList.Items.Clear();
+        var entries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var folder in new[] { Environment.GetFolderPath(Environment.SpecialFolder.Startup), Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup) })
-            if (Directory.Exists(folder))
-                foreach (var file in Directory.GetFiles(folder)) StartupList.Items.Add($"Папка · {Path.GetFileName(file)}");
-        foreach (var hive in new[] { Registry.CurrentUser })
-        foreach (var path in new[] { @"Software\Microsoft\Windows\CurrentVersion\Run", @"Software\Microsoft\Windows\CurrentVersion\RunOnce" })
-            try { using var key = hive.OpenSubKey(path); if (key != null) foreach (var name in key.GetValueNames()) StartupList.Items.Add($"Реестр · {name}  —  {key.GetValue(name)}"); } catch { }
-        if (StartupList.Items.Count == 0) StartupList.Items.Add("Записи автозагрузки не найдены.");
+        {
+            if (!Directory.Exists(folder)) continue;
+            foreach (var file in Directory.EnumerateFiles(folder))
+            {
+                string target = ResolveStartupTarget(file);
+                if (target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(target))
+                    entries[target] = $"ПАПКА АВТОЗАГРУЗКИ  |  {Path.GetFileNameWithoutExtension(target)}\n{target}";
+                else
+                    entries[file] = $"ЯРЛЫК / ФАЙЛ  |  {Path.GetFileName(file)}\n{target}";
+            }
+        }
+        foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
+        foreach (var keyPath in new[] { @"Software\Microsoft\Windows\CurrentVersion\Run", @"Software\Microsoft\Windows\CurrentVersion\RunOnce", @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run" })
+        {
+            try
+            {
+                using var key = hive.OpenSubKey(keyPath);
+                if (key == null) continue;
+                foreach (var name in key.GetValueNames())
+                {
+                    string command = Convert.ToString(key.GetValue(name)) ?? "";
+                    string target = ExtractExecutable(command);
+                    if (target.Length > 0)
+                        entries[target] = $"РЕЕСТР  |  {name}\n{target}";
+                    else if (command.Length > 0)
+                        entries[$"{hive.Name}\\{keyPath}\\{name}"] = $"РЕЕСТР  |  {name}\n{command}";
+                }
+            }
+            catch { }
+        }
+        foreach (var item in entries.Values.OrderBy(v => v, StringComparer.CurrentCultureIgnoreCase))
+            StartupList.Items.Add(item);
+        if (StartupList.Items.Count == 0) StartupList.Items.Add("Программы автозагрузки не найдены.");
     }
-    private void OpenStartupFolder(object s, RoutedEventArgs e) => Process.Start(new ProcessStartInfo("explorer.exe", Environment.GetFolderPath(Environment.SpecialFolder.Startup)) { UseShellExecute = true });
+
+    private static string ResolveStartupTarget(string file)
+    {
+        if (file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return file;
+        if (!file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) return file;
+        try
+        {
+            var shellType = Type.GetTypeFromProgID("WScript.Shell");
+            if (shellType == null) return file;
+            dynamic shell = Activator.CreateInstance(shellType)!;
+            dynamic shortcut = shell.CreateShortcut(file);
+            string target = Convert.ToString(shortcut.TargetPath) ?? file;
+            try { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shortcut); } catch { }
+            try { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); } catch { }
+            return Environment.ExpandEnvironmentVariables(target);
+        }
+        catch { return file; }
+    }
+
+    private static string ExtractExecutable(string command)
+    {
+        string expanded = Environment.ExpandEnvironmentVariables(command.Trim());
+        if (expanded.StartsWith("\\\"")) {
+            int end = expanded.IndexOf("\\\"", 1);
+            if (end > 1) return expanded[1..end];
+        }
+        int exe = expanded.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+        if (exe >= 0) return expanded[..(exe + 4)].Trim().Trim('"');
+        return "";
+    }
 
     private void LoadProcesses()
     {
-        _processes = Process.GetProcesses().Select(p => { try { return new ProcessInfo(p.Id, p.ProcessName, p.WorkingSet64); } catch { return null; } }).Where(p => p != null).Cast<ProcessInfo>().OrderByDescending(p => p.Memory).ToList();
+        var visible = GetVisibleWindows();
+        _processes = visible.Select(w =>
+        {
+            try
+            {
+                using var p = Process.GetProcessById(w.ProcessId);
+                return new ProcessInfo(p.Id, p.ProcessName, p.WorkingSet64, w.Title);
+            }
+            catch { return null; }
+        }).Where(p => p != null).Cast<ProcessInfo>()
+         .GroupBy(p => p.Id).Select(g => g.First())
+         .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         DisplayProcesses();
     }
+
+    private static List<(int ProcessId, string Title)> GetVisibleWindows()
+    {
+        var result = new List<(int, string)>();
+        EnumWindows((hwnd, _) =>
+        {
+            if (!IsWindowVisible(hwnd)) return true;
+            int length = GetWindowTextLength(hwnd);
+            if (length <= 0) return true;
+            var buffer = new System.Text.StringBuilder(length + 1);
+            GetWindowText(hwnd, buffer, buffer.Capacity);
+            string title = buffer.ToString().Trim();
+            if (title.Length < 2) return true;
+            GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid > 0 && pid != Environment.ProcessId) result.Add(((int)pid, title));
+            return true;
+        }, IntPtr.Zero);
+        return result;
+    }
+
     private void DisplayProcesses()
     {
+        if (ProcessSearch == null || ProcessList == null) return;
         var q = ProcessSearch.Text.Trim();
-        ProcessList.ItemsSource = _processes.Where(p => p.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).Select(p => $"{p.Name}   ·   PID {p.Id}   ·   {FormatBytes(p.Memory)}").ToList();
+        ProcessList.ItemsSource = _processes
+            .Where(p => p.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || p.WindowTitle.Contains(q, StringComparison.OrdinalIgnoreCase))
+            .Select(p => $"{p.WindowTitle}   ·   {p.Name}.exe   ·   PID {p.Id}   ·   {FormatBytes(p.Memory)}").ToList();
     }
+
+    private void RefreshProcesses_Click(object sender, RoutedEventArgs e) => LoadProcesses();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int maxCount);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int GetWindowTextLength(IntPtr hWnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
     private void ProcessSearch_Changed(object s, TextChangedEventArgs e) { if (ProcessList != null) DisplayProcesses(); }
     private void KillProcess_Click(object s, RoutedEventArgs e)
     {
         if (ProcessList.SelectedItem is not string selected) return;
-        var name = selected.Split("   ·")[0];
-        var item = _processes.FirstOrDefault(p => p.Name == name);
+        var parts = selected.Split("   ·", StringSplitOptions.TrimEntries);
+        var pidPart = parts.FirstOrDefault(p => p.StartsWith("PID ", StringComparison.OrdinalIgnoreCase));
+        if (pidPart == null || !int.TryParse(pidPart[4..], out int selectedPid)) return;
+        var item = _processes.FirstOrDefault(p => p.Id == selectedPid);
         if (item == null) return;
         if (MessageBox.Show($"Завершить процесс {item.Name} (PID {item.Id})? Несохранённые данные приложения могут быть потеряны.", "Подтверждение", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         try { Process.GetProcessById(item.Id).Kill(); LoadProcesses(); } catch (Exception ex) { MessageBox.Show($"Не удалось завершить процесс: {ex.Message}"); }
@@ -243,5 +366,5 @@ public partial class MainWindow : Window
         foreach (var note in File.ReadAllText(_notesFile).Split(Environment.NewLine + Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Reverse())
             NotesList.Items.Add(note.Trim());
     }
-    private sealed record ProcessInfo(int Id, string Name, long Memory);
+    private sealed record ProcessInfo(int Id, string Name, long Memory, string WindowTitle);
 }
