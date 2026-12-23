@@ -99,10 +99,20 @@ public sealed class RemoteControlServer : IDisposable
                     using var doc = JsonDocument.Parse(body);
                     string id = doc.RootElement.GetProperty("id").GetString() ?? "";
                     var app = ReadApps().FirstOrDefault(a => a.Id == id);
-                    if (app == null || !File.Exists(app.Path)) { await Respond(stream, 404, "{\"error\":\"Приложение не найдено на ПК\"}", "application/json"); return; }
+                    if (app == null || !File.Exists(app.Path)) { await Respond(stream, 404, "{\"error\":\"Ярлык или файл приложения не найден на ПК. Обнови список на компьютере.\"}", "application/json"); return; }
                     _status($"Запрос с телефона: запуск {app.Name}…");
-                    var started = Process.Start(new ProcessStartInfo(app.Path) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(app.Path)! });
-                    if (started == null) throw new InvalidOperationException("Windows не подтвердила запуск приложения.");
+                    ProcessStartInfo start;
+                    if (app.Path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+                    {
+                        start = new ProcessStartInfo("explorer.exe") { UseShellExecute = true };
+                        start.ArgumentList.Add(app.Path);
+                    }
+                    else
+                    {
+                        start = new ProcessStartInfo(app.Path) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(app.Path) ?? Environment.CurrentDirectory };
+                    }
+                    var started = Process.Start(start);
+                    if (started == null) throw new InvalidOperationException("Windows не вернула подтверждение запуска. Проверь ярлык и права приложения.");
                     _status($"Приложение запущено с телефона: {app.Name}");
                     await Respond(stream, 200, JsonSerializer.Serialize(new { ok = true, message = $"{app.Name}: команда запуска выполнена на компьютере {Environment.MachineName}." }), "application/json"); return;
                 }
@@ -131,13 +141,13 @@ public sealed class RemoteControlServer : IDisposable
 </style></head><body><main class="wrap"><div class="brand"><div class="logo">N</div><div><b>NEXUS REMOTE</b><small>DESKTOP CONTROL</small></div></div>
 <section class="hero"><div class="eyebrow">ЛИЧНАЯ ПАНЕЛЬ</div><h1>Управление компьютером</h1><div class="muted">Запускай выбранные программы на своём ПК прямо с телефона.</div></section>
 <section class="panel" id="pair"><b>Подключение к компьютеру</b><div class="muted">Введи одноразовый код из NEXUS DESKTOP.</div><div class="inputrow"><input id="pin" inputmode="numeric" maxlength="6" placeholder="••••••"><button onclick="pairNow()">Подключить</button></div></section>
-<section class="panel hidden" id="controls"><b id="pc">Компьютер подключён</b><div class="muted">Приложения запускаются на компьютере, не на телефоне.</div><div class="grid" id="apps"></div></section><div id="msg"></div></main>
+<section class="panel hidden" id="controls"><b id="pc">Компьютер подключён</b><div class="muted">Выбери программу и нажми «Запустить». Она откроется на ПК, не на телефоне. Если запуск не сработал, проверь ярлык на компьютере.</div><div class="grid" id="apps"></div></section><div id="msg"></div></main>
 <script>
 let token=localStorage.getItem('nexusRemoteToken');const $=id=>document.getElementById(id);
 async function pairNow(){try{let r=await fetch('/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:$('pin').value})});let d=await r.json();if(!r.ok)throw Error(d.error);token=d.token;localStorage.setItem('nexusRemoteToken',token);await show()}catch(e){$('msg').textContent=e.message}}
 async function api(path,body){let r=await fetch(path,{method:body?'POST':'GET',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});let d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка запроса');return d}
 async function launch(id){try{let d=await api('/launch',{id});$('msg').textContent=d.message}catch(e){$('msg').textContent=e.message}}
-async function show(){try{let d=await api('/status');$('pc').textContent=d.computer+' · '+d.user;$('pair').classList.add('hidden');$('controls').classList.remove('hidden');let apps=await api('/apps');$('apps').innerHTML='';for(const a of apps){let el=document.createElement('div');el.className='app';let name=document.createElement('b');name.textContent=a.name;let btn=document.createElement('button');btn.textContent='Запустить';btn.onclick=()=>launch(a.id);el.append(name,btn);$('apps').append(el)}if(!apps.length)$('apps').textContent='Пока нет добавленных программ. Добавь EXE в панели администратора на ПК.'}catch(e){localStorage.removeItem('nexusRemoteToken');token=null;$('msg').textContent=e.message}}
+async function show(){try{let d=await api('/status');$('pc').textContent=d.computer+' · '+d.user;$('pair').classList.add('hidden');$('controls').classList.remove('hidden');let apps=await api('/apps');$('apps').innerHTML='';for(const a of apps){let el=document.createElement('div');el.className='app';let name=document.createElement('b');name.textContent=a.name;let hint=document.createElement('div');hint.className='muted';hint.style.fontSize='11px';hint.style.marginBottom='10px';hint.textContent='Запуск на компьютере';let btn=document.createElement('button');btn.textContent='Запустить';btn.onclick=()=>launch(a.id);el.append(name,hint,btn);$('apps').append(el)}if(!apps.length)$('apps').textContent='Пока нет добавленных программ. Добавь EXE в панели администратора на ПК.'}catch(e){localStorage.removeItem('nexusRemoteToken');token=null;$('msg').textContent=e.message}}
 if(token)show();
 </script></body></html>
 """;
