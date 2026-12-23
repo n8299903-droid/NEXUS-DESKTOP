@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private readonly string _remoteAppsFile;
     private readonly PerformanceCounter? _cpu;
     private List<ProcessInfo> _processes = new();
+    private readonly Dictionary<string, string> _startupLaunchTargets = new(StringComparer.OrdinalIgnoreCase);
     private RemoteControlServer? _remote;
 
     public MainWindow()
@@ -212,21 +213,62 @@ public partial class MainWindow : Window
     {
         if (StartupList == null) return;
         StartupList.Items.Clear();
+        _startupLaunchTargets.Clear();
+
+        var startFolders = new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.StartMenu),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu)
+        }.Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+        // Быстрые ярлыки ищутся отдельно: они не обязательно входят в автозагрузку Windows.
+        var shortcuts = new List<string>();
+        foreach (var folder in startFolders)
+        {
+            try { shortcuts.AddRange(Directory.EnumerateFiles(folder, "*.lnk", SearchOption.AllDirectories)); }
+            catch { }
+        }
+
+        var favourites = new (string Label, string[] Terms)[]
+        {
+            ("Roblox (Microsoft Store)", new[] { "roblox" }),
+            ("Discord", new[] { "discord" }),
+            ("Telegram", new[] { "telegram" }),
+            ("MAX", new[] { "max", "макс" })
+        };
+        var usedShortcuts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var favourite in favourites)
+        {
+            var match = shortcuts
+                .Where(path => favourite.Terms.Any(term => Path.GetFileNameWithoutExtension(path).Contains(term, StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(path => path.Contains("WindowsApps", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                .ThenBy(path => path, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault();
+            if (match == null) continue;
+            usedShortcuts.Add(match);
+            AddStartupItem($"★  {favourite.Label}  |  БЫСТРЫЙ ЗАПУСК", match);
+        }
+
         var entries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var folder in new[] { Environment.GetFolderPath(Environment.SpecialFolder.Startup), Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup) })
         {
             if (!Directory.Exists(folder)) continue;
-            foreach (var file in Directory.EnumerateFiles(folder))
+            try
             {
-                string target = ResolveStartupTarget(file);
-                if (target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(target))
-                    entries[target] = $"ПАПКА АВТОЗАГРУЗКИ  |  {Path.GetFileNameWithoutExtension(target)}\n{target}";
-                else
-                    entries[file] = $"ЯРЛЫК / ФАЙЛ  |  {Path.GetFileName(file)}\n{target}";
+                foreach (var file in Directory.EnumerateFiles(folder))
+                {
+                    string target = ResolveStartupTarget(file);
+                    string launchTarget = file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? file : target;
+                    string label = target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                        ? Path.GetFileNameWithoutExtension(target) : Path.GetFileName(file);
+                    entries[launchTarget] = $"АВТОЗАГРУЗКА  |  {label}\n{target}";
+                }
             }
+            catch { }
         }
+
         foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
-        foreach (var keyPath in new[] { @"Software\Microsoft\Windows\CurrentVersion\Run", @"Software\Microsoft\Windows\CurrentVersion\RunOnce", @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run" })
+        foreach (var keyPath in new[] { @"Software\\Microsoft\\Windows\\CurrentVersion\\Run", @"Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce", @"Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run" })
         {
             try
             {
@@ -237,16 +279,68 @@ public partial class MainWindow : Window
                     string command = Convert.ToString(key.GetValue(name)) ?? "";
                     string target = ExtractExecutable(command);
                     if (target.Length > 0)
-                        entries[target] = $"РЕЕСТР  |  {name}\n{target}";
+                        entries[target] = $"РЕЕСТР  |  {name}\\n{target}";
                     else if (command.Length > 0)
-                        entries[$"{hive.Name}\\{keyPath}\\{name}"] = $"РЕЕСТР  |  {name}\n{command}";
+                        entries[$"{hive.Name}\\{keyPath}\\{name}"] = $"РЕЕСТР  |  {name}\\n{command}";
                 }
             }
             catch { }
         }
-        foreach (var item in entries.Values.OrderBy(v => v, StringComparer.CurrentCultureIgnoreCase))
-            StartupList.Items.Add(item);
-        if (StartupList.Items.Count == 0) StartupList.Items.Add("Программы автозагрузки не найдены.");
+
+        foreach (var entry in entries.OrderBy(kv => kv.Value, StringComparer.CurrentCultureIgnoreCase))
+            AddStartupItem(entry.Value, entry.Key);
+
+        if (StartupList.Items.Count == 0) StartupList.Items.Add("Программы не найдены. Нажми «Найти программы автозагрузки».");
+    }
+
+    private void AddStartupItem(string display, string launchTarget)
+    {
+        _startupLaunchTargets[display] = launchTarget;
+        StartupList.Items.Add(display);
+    }
+
+    private void LaunchStartup_Click(object sender, RoutedEventArgs e)
+    {
+        if (StartupList.SelectedItem is not string selected || !_startupLaunchTargets.TryGetValue(selected, out var target))
+        {
+            MessageBox.Show(this, "Сначала выбери приложение в списке.", "NEXUS DESKTOP", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        try
+        {
+            if (target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+                Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+            else if (File.Exists(target) && target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                Process.Start(new ProcessStartInfo(target) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(target)! });
+            else
+                throw new FileNotFoundException("Не удалось найти исполняемый файл или ярлык.", target);
+            StatusText.Text = $"Команда запуска отправлена: {Path.GetFileNameWithoutExtension(target)}";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Не удалось запустить приложение.\\n{ex.Message}", "Ошибка запуска", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void StartupList_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (StartupList.SelectedItem != null) LaunchStartup_Click(sender, new RoutedEventArgs());
+    }
+
+    private void OpenStartupLocation_Click(object sender, RoutedEventArgs e)
+    {
+        if (StartupList.SelectedItem is not string selected || !_startupLaunchTargets.TryGetValue(selected, out var target))
+        {
+            MessageBox.Show(this, "Сначала выбери приложение в списке.", "NEXUS DESKTOP", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        try
+        {
+            string path = target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) || File.Exists(target) ? target : "";
+            if (path.Length == 0) throw new FileNotFoundException("Файл не найден.", target);
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\\\"{path}\\\"") { UseShellExecute = true });
+        }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Не удалось открыть расположение", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     private static string ResolveStartupTarget(string file)
