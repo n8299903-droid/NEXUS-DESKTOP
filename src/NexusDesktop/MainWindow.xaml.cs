@@ -701,6 +701,24 @@ public partial class MainWindow : Window
         }
     }
 
+    private sealed class VisualParticle
+    {
+        public Ellipse Shape { get; }
+        public double Speed { get; set; }
+        public double Drift { get; set; }
+        public double Angle { get; set; }
+        public double RotationSpeed { get; }
+
+        public VisualParticle(Ellipse shape, double speed, double drift, double angle, double rotationSpeed)
+        {
+            Shape = shape;
+            Speed = speed;
+            Drift = drift;
+            Angle = angle;
+            RotationSpeed = rotationSpeed;
+        }
+    }
+
     private sealed class PreviewParticle
     {
         public Canvas Canvas { get; } public Ellipse Shape { get; } public int Effect { get; } public double X { get; set; } public double Y { get; set; } public double Speed { get; } public double Drift { get; } public double Angle { get; set; }
