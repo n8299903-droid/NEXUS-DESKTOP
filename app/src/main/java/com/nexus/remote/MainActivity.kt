@@ -1,0 +1,232 @@
+package com.nexus.remote
+
+import android.app.Activity
+import android.os.Bundle
+import android.graphics.Color
+import android.view.Gravity
+import android.view.View
+import android.widget.*
+import androidx.appcompat.app.AlertDialog
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import com.google.zxing.integration.android.IntentIntegrator
+import com.google.zxing.integration.android.IntentResult
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.MediaType.Companion.toMediaType
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+
+class MainActivity : Activity() {
+    private val worker = Executors.newSingleThreadExecutor()
+    private val client = OkHttpClient()
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
+    private lateinit var root: LinearLayout
+    private lateinit var status: TextView
+    private var baseUrl = ""
+    private var token = ""
+    private val prefs by lazy {
+        val key = MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+        EncryptedSharedPreferences.create(this, "nexus_secure", key,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        token = prefs.getString("token", "") ?: ""
+        buildHome()
+    }
+
+    private fun buildHome() {
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 36, 24, 24)
+            setBackgroundColor(Color.rgb(13, 10, 24))
+        }
+        val brand = TextView(this).apply {
+            text = "NEXUS REMOTE\nDESKTOP CONTROL"
+            textSize = 23f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(8, 24, 8, 28)
+        }
+        status = TextView(this).apply {
+            text = "Подключи телефон к NEXUS DESKTOP в той же Wi-Fi сети."
+            textSize = 15f; setTextColor(Color.LTGRAY); setPadding(8, 12, 8, 20)
+        }
+        root.addView(brand)
+        root.addView(status)
+        root.addView(actionButton("СКАНИРОВАТЬ QR-КОД") { scanQr() })
+        root.addView(actionButton("ОТКЛЮЧИТЬ ПРИВЯЗКУ") {
+            prefs.edit().remove("token").apply()
+            token = ""; status.text = "Локальная привязка удалена. Для нового подключения отсканируй QR и введи PIN."
+        })
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun actionButton(label: String, click: () -> Unit) = Button(this).apply {
+        text = label; isAllCaps = false; textSize = 15f
+        setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(104, 72, 174))
+        setPadding(8, 12, 8, 12); setOnClickListener { click() }
+        val p = LinearLayout.LayoutParams(-1, -2); p.setMargins(0, 8, 0, 8); layoutParams = p
+    }
+
+    private fun scanQr() {
+        IntentIntegrator(this).apply {
+            setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+            setPrompt("Отсканируй QR-код в NEXUS DESKTOP")
+            setBeepEnabled(false); setOrientationLocked(false)
+            initiateScan()
+        }
+    }
+
+    @Deprecated("ZXing scanner callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val result: IntentResult? = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
+        if (result != null && !result.contents.isNullOrBlank()) {
+            val scanned = result.contents.trim().trimEnd('/')
+            if (!scanned.startsWith("http://") && !scanned.startsWith("https://")) {
+                status.text = "QR-код не содержит адрес NEXUS. Открой QR из панели администратора на ПК."
+                return
+            }
+            baseUrl = scanned
+            if (token.isNotBlank()) checkSavedPairing() else askPin()
+        }
+    }
+
+    private fun askPin() {
+        val field = EditText(this).apply {
+            hint = "6-значный PIN"; inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        AlertDialog.Builder(this).setTitle("Первое подключение")
+            .setMessage("Введи одноразовый PIN из NEXUS DESKTOP.")
+            .setView(field)
+            .setPositiveButton("Подключить") { _, _ ->
+                val pin = field.text.toString().trim()
+                if (pin.length != 6) { status.text = "PIN должен содержать 6 цифр."; return@setPositiveButton }
+                pair(pin)
+            }.setNegativeButton("Отмена", null).show()
+    }
+
+    private fun checkSavedPairing() {
+        status.text = "Проверяю сохранённую привязку…"
+        worker.execute {
+            try {
+                val response = request("/status", null, token)
+                val pc = response.optString("computer", "ПК")
+                runOnUiThread { showConnected(pc) }
+            } catch (_: Exception) {
+                runOnUiThread { status.text = "Сохранённая привязка не прошла проверку. Введи PIN заново."; token = ""; askPin() }
+            }
+        }
+    }
+
+    private fun pair(pin: String) {
+        status.text = "Подключаюсь к компьютеру…"
+        worker.execute {
+            try {
+                val response = request("/pair", JSONObject().put("pin", pin), "")
+                token = response.getString("token")
+                prefs.edit().putString("token", token).apply()
+                val info = request("/status", null, token)
+                runOnUiThread { showConnected(info.optString("computer", "ПК")) }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Не удалось подключиться: ${e.message ?: "проверь Wi-Fi и PIN"}" }
+            }
+        }
+    }
+
+    private fun request(path: String, body: JSONObject?, auth: String): JSONObject {
+        val url = URL(baseUrl.trimEnd('/') + path)
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 5000; readTimeout = 7000; requestMethod = if (body == null) "GET" else "POST"
+            setRequestProperty("Content-Type", "application/json")
+            if (auth.isNotBlank()) setRequestProperty("Authorization", "Bearer $auth")
+            if (body != null) { doOutput = true; outputStream.use { it.write(body.toString().toByteArray()) } }
+        }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = stream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        val obj = if (text.isBlank()) JSONObject() else JSONObject(text)
+        if (code !in 200..299) throw IllegalStateException(obj.optString("error", "HTTP $code"))
+        return obj
+    }
+
+    private fun showConnected(pc: String) {
+        status.text = "Подключено к $pc. Привязка сохранена на этом телефоне."
+        root.removeViews(2, root.childCount - 2)
+        root.addView(actionButton("ОБНОВИТЬ СПИСОК ПРИЛОЖЕНИЙ") { loadApps() })
+        root.addView(actionButton("ГРОМКОСТЬ −") { changeVolume(-5) })
+        root.addView(actionButton("ГРОМКОСТЬ +") { changeVolume(5) })
+        root.addView(actionButton("ЗВУК ВКЛ / ВЫКЛ") { toggleMute() })
+        root.addView(actionButton("СПЯЩИЙ РЕЖИМ") { power("sleep") })
+        root.addView(actionButton("ПЕРЕЗАГРУЗИТЬ ПК") { confirmPower("restart") })
+        root.addView(actionButton("ВЫКЛЮЧИТЬ ПК") { confirmPower("shutdown") })
+        loadApps()
+    }
+
+    private fun loadApps() {
+        status.text = "Загружаю список приложений…"
+        worker.execute {
+            try {
+                val arr = request("/apps", null, token).let { JSONArray(it.toString()) }
+                runOnUiThread {
+                    status.text = "Подключено. Доступно программ: ${arr.length()}"
+                    for (i in 0 until arr.length()) {
+                        val app = arr.getJSONObject(i)
+                        if (!app.optBoolean("available")) continue
+                        root.addView(actionButton("▶  ${app.optString("name")} — запустить") {
+                            worker.execute {
+                                try {
+                                    request("/launch", JSONObject().put("id", app.getString("id")), token)
+                                    runOnUiThread { status.text = "Команда запуска отправлена на ПК." }
+                                } catch (e: Exception) { runOnUiThread { status.text = e.message ?: "Ошибка запуска" } }
+                            }
+                        })
+                    }
+                }
+            } catch (e: Exception) { runOnUiThread { status.text = "Ошибка списка: ${e.message}" } }
+        }
+    }
+
+    private fun changeVolume(delta: Int) {
+        worker.execute {
+            try {
+                val current = request("/volume", null, token).optInt("volume", 50)
+                request("/volume", JSONObject().put("volume", (current + delta).coerceIn(0, 100)).put("muted", false), token)
+                runOnUiThread { status.text = "Громкость: ${(current + delta).coerceIn(0, 100)}%" }
+            } catch (e: Exception) { runOnUiThread { status.text = e.message ?: "Ошибка громкости" } }
+        }
+    }
+
+    private fun toggleMute() {
+        worker.execute {
+            try {
+                val current = request("/volume", null, token)
+                val muted = !current.optBoolean("muted")
+                request("/volume", JSONObject().put("volume", current.optInt("volume", 50)).put("muted", muted), token)
+                runOnUiThread { status.text = if (muted) "Звук выключен" else "Звук включён" }
+            } catch (e: Exception) { runOnUiThread { status.text = e.message ?: "Ошибка звука" } }
+        }
+    }
+
+    private fun confirmPower(action: String) {
+        val title = if (action == "shutdown") "Выключить компьютер?" else "Перезагрузить компьютер?"
+        AlertDialog.Builder(this).setTitle(title).setMessage("Несохранённые данные могут быть потеряны.")
+            .setPositiveButton("Подтвердить") { _, _ -> power(action) }.setNegativeButton("Отмена", null).show()
+    }
+
+    private fun power(action: String) {
+        worker.execute {
+            try {
+                request("/power", JSONObject().put("action", action), token)
+                runOnUiThread { status.text = "Команда отправлена компьютеру." }
+            } catch (e: Exception) { runOnUiThread { status.text = e.message ?: "Ошибка питания" } }
+        }
+    }
+}
