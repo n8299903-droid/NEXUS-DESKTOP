@@ -62,9 +62,9 @@
       <StackPanel>
        <TextBlock Text="ПОДКЛЮЧЕНИЕ ТЕЛЕФОНА" Foreground="#B69AFF" FontSize="10" FontWeight="Bold"/>
        <TextBlock Text="Отсканируй QR-код" FontSize="20" FontWeight="SemiBold" Margin="0,7,0,5"/>
-       <TextBlock Text="Телефон должен быть в той же Wi-Fi сети. После открытия страницы введи одноразовый код ниже." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,14"/>
-       <TextBlock Text="Адрес панели (открой на телефоне после сканирования QR)" Foreground="#BFB6D0"/><TextBlock x:Name="RemoteAddress" Text="Определяется…" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,12"/>
-       <TextBlock Text="Одноразовый код" Foreground="#BFB6D0"/><TextBlock x:Name="RemotePin" Text="••••••" FontSize="28" FontWeight="Bold" Foreground="#B69AFF" Margin="0,4,0,12"/>
+       <TextBlock Text="Установи NEXUS REMOTE на Android, отсканируй этот QR и введи PIN один раз. После этого телефон запомнит подключение. Оба устройства должны быть в одной Wi-Fi сети." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,14"/>
+       <TextBlock Text="Адрес компьютера для подключения Android-приложения" Foreground="#BFB6D0"/><TextBlock x:Name="RemoteAddress" Text="Определяется…" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,12"/>
+       <TextBlock Text="PIN первого подключения" Foreground="#BFB6D0"/><TextBlock x:Name="RemotePin" Text="••••••" FontSize="28" FontWeight="Bold" Foreground="#B69AFF" Margin="0,4,0,12"/>
        <WrapPanel><Button Content="Показать QR-код" HorizontalAlignment="Left" Click="ShowQr_Click" Background="#7453C6" Margin="0,0,8,0"/><Button Content="Отозвать привязку телефона" HorizontalAlignment="Left" Click="RevokeRemotePairing_Click" Background="#633B55"/></WrapPanel>
        <Image x:Name="RemoteQrImage" Width="220" Height="220" Stretch="Uniform" Visibility="Collapsed" Margin="0,16,0,0"/>
        <TextBlock x:Name="RemoteStatus" Text="Пульт запускается…" Foreground="#AFA5C5" TextWrapping="Wrap" Margin="0,14,0,0"/>
