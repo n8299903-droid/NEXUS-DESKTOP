@@ -112,13 +112,17 @@ public sealed class RemoteControlServer : IDisposable
                         start = new ProcessStartInfo(app.Path) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(app.Path) ?? Environment.CurrentDirectory };
                     }
                     var started = Process.Start(start);
-                    if (started == null) throw new InvalidOperationException("Windows не вернула подтверждение запуска. Проверь ярлык и права приложения.");
+                    if (started == null) throw new InvalidOperationException("Windows не подтвердила запуск приложения.");
                     _status($"Приложение запущено с телефона: {app.Name}");
                     await Respond(stream, 200, JsonSerializer.Serialize(new { ok = true, message = $"{app.Name}: команда запуска выполнена на компьютере {Environment.MachineName}." }), "application/json"); return;
                 }
                 await Respond(stream, 404, "{\"error\":\"Не найдено\"}", "application/json");
             }
-            catch (Exception ex) { try { await Respond(client.GetStream(), 500, JsonSerializer.Serialize(new { error = ex.Message }), "application/json"); } catch { } }
+            catch (Exception ex)
+            {
+                _status($"Ошибка удалённого запуска: {ex.GetType().Name}: {ex.Message}");
+                try { await Respond(client.GetStream(), 500, JsonSerializer.Serialize(new { error = ex.Message }), "application/json"); } catch { }
+            }
         }
     }
 
