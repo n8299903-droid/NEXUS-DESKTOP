@@ -19,6 +19,7 @@ public sealed class VoiceAssistantService : IDisposable
     private readonly VoskRecognizer _englishRecognizer;
     private WaveInEvent? _microphone;
     private DateTime _armedUntilUtc = DateTime.MinValue;
+    private DateTime _lastWakeAtUtc = DateTime.MinValue;
     private bool _disposed;
 
     public event Action<string>? StatusChanged;
@@ -191,6 +192,8 @@ public sealed class VoiceAssistantService : IDisposable
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         if (match.Success)
         {
+            if (DateTime.UtcNow - _lastWakeAtUtc < TimeSpan.FromSeconds(1.2)) return;
+            _lastWakeAtUtc = DateTime.UtcNow;
             WakeWordDetected?.Invoke();
             _armedUntilUtc = DateTime.UtcNow.AddSeconds(9);
             string remainder = text.Remove(match.Index, match.Length).Trim(' ', ',', '.', '!', '?', ':', ';');
