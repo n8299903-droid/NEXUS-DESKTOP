@@ -126,6 +126,39 @@ public partial class MainWindow : Window
         RemoteAppsList.ItemsSource = null;
         RemoteAppsList.ItemsSource = GetRemoteApps();
     }
+    private void AutoDetectRemoteApps_Click(object sender, RoutedEventArgs e)
+    {
+        var apps = GetRemoteApps();
+        var known = new HashSet<string>(apps.Select(a => a.Path), StringComparer.OrdinalIgnoreCase);
+        int added = 0;
+        var folders = new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.StartMenu),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu)
+        }.Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (var folder in folders)
+        {
+            try
+            {
+                foreach (var shortcut in Directory.EnumerateFiles(folder, "*.lnk", SearchOption.AllDirectories))
+                {
+                    string target = ResolveStartupTarget(shortcut);
+                    if (!target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(target) || !known.Add(target)) continue;
+                    string name = Path.GetFileNameWithoutExtension(shortcut);
+                    if (string.IsNullOrWhiteSpace(name)) name = Path.GetFileNameWithoutExtension(target);
+                    apps.Add(new RemoteApp(Guid.NewGuid().ToString("N"), name, target));
+                    added++;
+                }
+            }
+            catch { }
+        }
+        SaveRemoteApps(apps);
+        LoadRemoteApps();
+        RemoteStatus.Text = added > 0
+            ? $"Автопоиск завершён: добавлено приложений — {added}. Проверь список перед запуском с телефона."
+            : "Новых приложений не найдено. Можно добавить EXE вручную.";
+    }
+
     private void AddRemoteApp_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Title = "Выбери EXE-файл приложения", Filter = "Программы (*.exe)|*.exe", CheckFileExists = true };
