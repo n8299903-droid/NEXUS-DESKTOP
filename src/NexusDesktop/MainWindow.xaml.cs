@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 using System.Windows.Media;
+using System.Windows.Shapes;
 
 namespace NexusDesktop;
 
@@ -16,12 +17,14 @@ public partial class MainWindow : Window
     private readonly string _dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NexusDesktop");
     private readonly string _notesFile;
     private readonly string _remoteAppsFile;
+    private readonly string _settingsFile;
+    private readonly DispatcherTimer _effectsTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
+    private readonly List<VisualParticle> _particles = new();
+    private readonly Random _random = new();
+    private string _spideTarget = "";
     private readonly PerformanceCounter? _cpu;
     private List<ProcessInfo> _processes = new();
     private readonly Dictionary<string, string> _startupLaunchTargets = new(StringComparer.OrdinalIgnoreCase);
-    private readonly System.Windows.Media.MediaPlayer _musicPlayer = new();
-    private readonly List<string> _musicFiles = new();
-    private int _musicIndex = -1;
     private RemoteControlServer? _remote;
 
     public MainWindow()
@@ -30,17 +33,17 @@ public partial class MainWindow : Window
         Directory.CreateDirectory(_dataDir);
         _notesFile = Path.Combine(_dataDir, "notes.txt");
         _remoteAppsFile = Path.Combine(_dataDir, "remote-apps.json");
+        _settingsFile = Path.Combine(_dataDir, "appearance.json");
         try { _cpu = new PerformanceCounter("Processor", "% Processor Time", "_Total"); _cpu.NextValue(); } catch { }
         _timer.Tick += (_, _) => RefreshSystem();
-        _musicPlayer.Volume = 0.65;
-        _musicPlayer.MediaEnded += (_, _) => Dispatcher.Invoke(PlayNextMusic);
-        _musicPlayer.MediaFailed += (_, args) => Dispatcher.Invoke(() => MusicStatus.Text = "Не удалось воспроизвести файл: " + args.ErrorException?.Message);
+        _effectsTimer.Tick += (_, _) => AnimateParticles();
         _timer.Start();
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
         RefreshSystem(); LoadNotes(); LoadRemoteApps();
+        LoadAppearance(); InitializeParticles();
         try
         {
             _remote = new RemoteControlServer(_remoteAppsFile, message => Dispatcher.Invoke(() => RemoteStatus.Text = message));
@@ -51,7 +54,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) { RemoteStatus.Text = "Удалённый пульт не запущен: " + ex.Message; }
     }
-    protected override void OnClosed(EventArgs e) { _remote?.Dispose(); _musicPlayer.Close(); base.OnClosed(e); }
+    protected override void OnClosed(EventArgs e) { _remote?.Dispose(); _effectsTimer.Stop(); base.OnClosed(e); }
     private void Refresh_Click(object sender, RoutedEventArgs e) { RefreshSystem(); StatusText.Text = "Данные обновлены"; }
     private void RefreshSystem()
     {
@@ -94,7 +97,7 @@ public partial class MainWindow : Window
 
     private void ShowPage(string title, string subtitle, StackPanel page)
     {
-        OverviewPage.Visibility = MonitorPage.Visibility = MaintenancePage.Visibility = StartupPage.Visibility = ProcessesPage.Visibility = NotesPage.Visibility = MusicPage.Visibility = RemotePage.Visibility = Visibility.Collapsed;
+        OverviewPage.Visibility = MonitorPage.Visibility = MaintenancePage.Visibility = StartupPage.Visibility = ProcessesPage.Visibility = NotesPage.Visibility = MusicPage.Visibility = RemotePage.Visibility = SettingsPage.Visibility = Visibility.Collapsed;
         page.Opacity = 0;
         page.Visibility = Visibility.Visible;
         PageTitle.Text = title;
@@ -105,8 +108,8 @@ public partial class MainWindow : Window
                      page == StartupPage ? NavStartupButton :
                      page == ProcessesPage ? NavProcessesButton :
                      page == NotesPage ? NavNotesButton :
-                     page == MusicPage ? NavMusicButton : NavRemoteButton;
-        foreach (var button in new[] { NavOverviewButton, NavMonitorButton, NavMaintenanceButton, NavStartupButton, NavProcessesButton, NavNotesButton, NavMusicButton, NavRemoteButton })
+                     page == MusicPage ? NavMusicButton : page == SettingsPage ? NavSettingsButton : NavRemoteButton;
+        foreach (var button in new[] { NavOverviewButton, NavMonitorButton, NavMaintenanceButton, NavStartupButton, NavProcessesButton, NavNotesButton, NavMusicButton, NavRemoteButton, NavSettingsButton })
         {
             button.Background = button == active ? new SolidColorBrush(Color.FromRgb(58, 43, 82)) : Brushes.Transparent;
             button.Foreground = button == active ? Brushes.White : new SolidColorBrush(Color.FromRgb(205, 197, 220));
@@ -119,7 +122,8 @@ public partial class MainWindow : Window
     private void NavStartup(object s, RoutedEventArgs e) { ShowPage("Автозагрузка", "Контролируй приложения, запускающиеся вместе с Windows.", StartupPage); LoadStartup(); }
     private void NavProcesses(object s, RoutedEventArgs e) { ShowPage("Процессы", "Смотри, что сейчас работает на компьютере.", ProcessesPage); LoadProcesses(); }
     private void NavNotes(object s, RoutedEventArgs e) => ShowPage("Заметки и задачи", "Твои записи хранятся локально.", NotesPage);
-    private void NavMusic(object s, RoutedEventArgs e) => ShowPage("Музыка", "Локальный музыкальный плеер NEXUS.", MusicPage);
+    private void NavMusic(object s, RoutedEventArgs e) => ShowPage("Spide", "Поиск и управление установленным приложением Spide.", MusicPage);
+    private void NavSettings(object s, RoutedEventArgs e) => ShowPage("Оформление", "Цвета и анимированные эффекты интерфейса.", SettingsPage);
     private void NavRemote(object s, RoutedEventArgs e) { ShowPage("Панель администратора", "Настрой приложения и подключи телефон через QR-код.", RemotePage); LoadRemoteApps(); }
 
 
@@ -310,37 +314,19 @@ public partial class MainWindow : Window
     private void LaunchStartup_Click(object sender, RoutedEventArgs e)
     {
         if (StartupList.SelectedItem is not string selected || !_startupLaunchTargets.TryGetValue(selected, out var target))
-        {
-            MessageBox.Show(this, "Сначала выбери приложение в списке.", "NEXUS DESKTOP", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-        try
-        {
-            if (target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(target))
-            {
-                // Explorer reliably delegates Start Menu and packaged-app shortcuts to the Windows shell.
-                var explorerStart = new ProcessStartInfo("explorer.exe") { UseShellExecute = true };
-                explorerStart.ArgumentList.Add(target);
-                Process.Start(explorerStart);
-            }
-            else if (File.Exists(target) && target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-            {
-                Process.Start(new ProcessStartInfo(target) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(target)! });
-            }
-            else if (target.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase))
-            {
-                Process.Start(new ProcessStartInfo("explorer.exe", target) { UseShellExecute = true });
-            }
-            else
-            {
-                throw new FileNotFoundException("Файл запуска больше не найден. Нажми «Найти программы автозагрузки», чтобы обновить список.", target);
-            }
-            StatusText.Text = $"Команда запуска отправлена: {Path.GetFileNameWithoutExtension(target)}";
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(this, $"Не удалось запустить приложение.\n{ex.Message}", "Ошибка запуска", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
+        { MessageBox.Show(this, "Сначала выбери приложение в списке.", "NEXUS DESKTOP", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+        try { LaunchWindowsTarget(target); StatusText.Text = $"Команда запуска отправлена: {selected.Split('|')[0].Trim()}"; }
+        catch (Exception ex) { MessageBox.Show(this, $"Не удалось запустить приложение.\nПуть: {target}\nПричина: {ex.Message}", "Ошибка запуска", MessageBoxButton.OK, MessageBoxImage.Error); StatusText.Text = "Не удалось запустить выбранное приложение"; }
+    }
+    private static void LaunchWindowsTarget(string target)
+    {
+        if (target.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase))
+        { var app = new ProcessStartInfo("explorer.exe") { UseShellExecute = true }; app.ArgumentList.Add(target); Process.Start(app); return; }
+        if (!File.Exists(target)) throw new FileNotFoundException("Windows не нашла файл или ярлык. Обнови список приложений.", target);
+        var start = new ProcessStartInfo(target) { UseShellExecute = true };
+        if (target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) start.WorkingDirectory = Path.GetDirectoryName(target) ?? Environment.CurrentDirectory;
+        var process = Process.Start(start);
+        if (process == null && !target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Windows не подтвердила запуск приложения.");
     }
 
     private void StartupList_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -359,7 +345,9 @@ public partial class MainWindow : Window
         {
             string path = target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) || File.Exists(target) ? target : "";
             if (path.Length == 0) throw new FileNotFoundException("Файл не найден.", target);
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+            var explorer = new ProcessStartInfo("explorer.exe") { UseShellExecute = true };
+            explorer.ArgumentList.Add("/select," + path);
+            Process.Start(explorer);
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Не удалось открыть расположение", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
@@ -532,51 +520,97 @@ public partial class MainWindow : Window
         StatusText.Text = "Заметка удалена";
     }
 
-    private void AddMusic_Click(object sender, RoutedEventArgs e)
+    private void FindSpide_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Title = "Добавить аудиофайлы", Filter = "Аудиофайлы|*.mp3;*.wav;*.wma;*.m4a;*.aac;*.flac|Все файлы|*.*", Multiselect = true };
-        if (dialog.ShowDialog(this) != true) return;
-        foreach (var file in dialog.FileNames) if (!_musicFiles.Contains(file, StringComparer.OrdinalIgnoreCase)) _musicFiles.Add(file);
-        RefreshMusicList();
-        MusicStatus.Text = $"В списке треков: {_musicFiles.Count}";
+        SpideStatus.Text = "Ищу Spide в меню Пуск и папках установки…";
+        var found = new List<string>();
+        var menus = new[] { Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu) }.Where(Directory.Exists);
+        foreach (var dir in menus) try { foreach (var lnk in Directory.EnumerateFiles(dir, "*.lnk", SearchOption.AllDirectories)) if (Path.GetFileNameWithoutExtension(lnk).Contains("spide", StringComparison.OrdinalIgnoreCase)) found.Add(lnk); } catch { }
+        var roots = new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs") }.Where(p => !string.IsNullOrWhiteSpace(p) && Directory.Exists(p)).Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (var dir in roots) try { foreach (var exe in Directory.EnumerateFiles(dir, "*.exe", SearchOption.AllDirectories)) if (Path.GetFileNameWithoutExtension(exe).Contains("spide", StringComparison.OrdinalIgnoreCase) || exe.Contains("spide", StringComparison.OrdinalIgnoreCase)) found.Add(exe); } catch { }
+        _spideTarget = found.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(p => p.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? 0 : 1).FirstOrDefault() ?? "";
+        SpidePathText.Text = _spideTarget.Length == 0 ? "Spide не найден автоматически" : _spideTarget;
+        SpideStatus.Text = _spideTarget.Length == 0 ? "Не нашёл ярлык или EXE с названием Spide. Если приложение установлено под другим именем, укажи EXE вручную." : "Найден кандидат. Проверь путь и нажми «Запустить Spide».";
     }
-    private void ClearMusic_Click(object sender, RoutedEventArgs e)
+    private void BrowseSpide_Click(object sender, RoutedEventArgs e)
     {
-        _musicPlayer.Stop(); _musicFiles.Clear(); _musicIndex = -1; RefreshMusicList();
-        MusicNowPlaying.Text = "Ничего не воспроизводится"; MusicStatus.Text = "Список очищен.";
+        var dialog = new OpenFileDialog { Title = "Выбери исполняемый файл Spide", Filter = "Программы (*.exe)|*.exe|Ярлыки (*.lnk)|*.lnk", CheckFileExists = true };
+        if (dialog.ShowDialog(this) != true) return; _spideTarget = dialog.FileName; SpidePathText.Text = _spideTarget; SpideStatus.Text = "Путь выбран. Нажми «Запустить Spide».";
     }
-    private void RefreshMusicList()
+    private void LaunchSpide_Click(object sender, RoutedEventArgs e)
     {
-        MusicList.ItemsSource = null;
-        MusicList.ItemsSource = _musicFiles.Select(Path.GetFileName).ToList();
-        if (_musicIndex >= 0 && _musicIndex < _musicFiles.Count) MusicList.SelectedIndex = _musicIndex;
+        if (string.IsNullOrWhiteSpace(_spideTarget)) { FindSpide_Click(sender, e); if (string.IsNullOrWhiteSpace(_spideTarget)) return; }
+        try { LaunchWindowsTarget(_spideTarget); SpideStatus.Text = "Команда запуска Spide отправлена Windows."; } catch (Exception ex) { SpideStatus.Text = "Не удалось запустить Spide: " + ex.Message; }
     }
-    private void PlayMusicAt(int index)
+    private void OpenSpideLocation_Click(object sender, RoutedEventArgs e)
     {
-        if (_musicFiles.Count == 0) { MusicStatus.Text = "Сначала добавь аудиофайлы."; return; }
-        _musicIndex = (index + _musicFiles.Count) % _musicFiles.Count;
-        try
-        {
-            _musicPlayer.Stop();
-            _musicPlayer.Open(new Uri(_musicFiles[_musicIndex], UriKind.Absolute));
-            _musicPlayer.Play();
-            MusicNowPlaying.Text = Path.GetFileNameWithoutExtension(_musicFiles[_musicIndex]);
-            MusicStatus.Text = "Воспроизведение";
-            MusicList.SelectedIndex = _musicIndex;
-        }
-        catch (Exception ex) { MusicStatus.Text = "Ошибка воспроизведения: " + ex.Message; }
+        if (string.IsNullOrWhiteSpace(_spideTarget) || !File.Exists(_spideTarget)) { SpideStatus.Text = "Сначала найди Spide или выбери его EXE."; return; }
+        try { var explorer = new ProcessStartInfo("explorer.exe") { UseShellExecute = true }; explorer.ArgumentList.Add("/select," + _spideTarget); Process.Start(explorer); } catch (Exception ex) { SpideStatus.Text = ex.Message; }
     }
-    private void PlayNextMusic() { if (_musicFiles.Count > 0) PlayMusicAt(_musicIndex + 1); }
-    private void PlayMusic_Click(object sender, RoutedEventArgs e)
-    {
-        if (_musicIndex < 0) PlayMusicAt(MusicList.SelectedIndex >= 0 ? MusicList.SelectedIndex : 0);
-        else { _musicPlayer.Play(); MusicStatus.Text = "Воспроизведение"; }
-    }
-    private void PauseMusic_Click(object sender, RoutedEventArgs e) { _musicPlayer.Pause(); MusicStatus.Text = "Пауза"; }
-    private void StopMusic_Click(object sender, RoutedEventArgs e) { _musicPlayer.Stop(); MusicStatus.Text = "Остановлено"; }
-    private void PreviousMusic_Click(object sender, RoutedEventArgs e) => PlayMusicAt(_musicIndex - 1);
-    private void NextMusic_Click(object sender, RoutedEventArgs e) => PlayNextMusic();
-    private void MusicList_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e) { if (MusicList.SelectedIndex >= 0) PlayMusicAt(MusicList.SelectedIndex); }
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern void keybd_event(byte virtualKey, byte scanCode, uint flags, UIntPtr extraInfo);
+    private const uint KeyUp = 0x0002;
+    private static void SendMediaKey(byte key) { keybd_event(key, 0, 0, UIntPtr.Zero); keybd_event(key, 0, KeyUp, UIntPtr.Zero); }
+    private void SpidePrevious_Click(object sender, RoutedEventArgs e) { SendMediaKey(0xB1); SpideStatus.Text = "Отправлена команда «Предыдущий трек» Windows."; }
+    private void SpidePlayPause_Click(object sender, RoutedEventArgs e) { SendMediaKey(0xB3); SpideStatus.Text = "Отправлена команда Play/Pause Windows."; }
+    private void SpideNext_Click(object sender, RoutedEventArgs e) { SendMediaKey(0xB0); SpideStatus.Text = "Отправлена команда «Следующий трек» Windows."; }
+    private void SpideStop_Click(object sender, RoutedEventArgs e) { SendMediaKey(0xB2); SpideStatus.Text = "Отправлена команда Stop Windows."; }
 
+    private void LoadAppearance()
+    {
+        try { if (File.Exists(_settingsFile)) { var s = System.Text.Json.JsonSerializer.Deserialize<AppearanceSettings>(File.ReadAllText(_settingsFile)); if (s != null) { ThemeCombo.SelectedIndex = Math.Clamp(s.Theme,0,3); EffectCombo.SelectedIndex = Math.Clamp(s.Effect,0,4); } } } catch { }
+        ApplyAppearance();
+    }
+    private void SaveAppearance_Click(object sender, RoutedEventArgs e)
+    {
+        File.WriteAllText(_settingsFile, System.Text.Json.JsonSerializer.Serialize(new AppearanceSettings(ThemeCombo.SelectedIndex, EffectCombo.SelectedIndex)));
+        ApplyAppearance(); AppearanceStatus.Text = "Настройки сохранены. Они останутся после перезапуска NEXUS.";
+    }
+    private void ApplyAppearance()
+    {
+        var palettes = new[] {
+            new[] { Color.FromRgb(108,74,200), Color.FromRgb(23,45,98), Color.FromRgb(53,26,87) },
+            new[] { Color.FromRgb(20,130,190), Color.FromRgb(18,53,100), Color.FromRgb(28,35,83) },
+            new[] { Color.FromRgb(28,145,112), Color.FromRgb(20,76,80), Color.FromRgb(22,42,62) },
+            new[] { Color.FromRgb(205,91,94), Color.FromRgb(104,49,112), Color.FromRgb(48,28,67) }
+        };
+        int t = Math.Clamp(ThemeCombo?.SelectedIndex ?? 0,0,3);
+        if (AmbientBackground.Background is LinearGradientBrush b && b.GradientStops.Count >= 3) for (int k=0;k<3;k++) b.GradientStops[k].Color=palettes[t][k];
+        int effect = Math.Clamp(EffectCombo?.SelectedIndex ?? 1,0,4);
+        EffectsCanvas.Visibility = effect == 0 || effect == 4 ? Visibility.Collapsed : Visibility.Visible;
+        if (_particles.Count > 0) _effectsTimer.Start();
+    }
+    private void InitializeParticles()
+    {
+        EffectsCanvas.Children.Clear(); _particles.Clear();
+        for (int n=0;n<54;n++) { var e = new Ellipse(); var p = new VisualParticle(e,1,0,_random.NextDouble()*360,(_random.NextDouble()-.5)*2.2); _particles.Add(p); EffectsCanvas.Children.Add(e); ResetParticle(p,true); }
+        _effectsTimer.Start();
+    }
+    private void ResetParticle(VisualParticle p, bool randomY)
+    {
+        int effect=Math.Clamp(EffectCombo?.SelectedIndex ?? 1,0,4);
+        double w=Math.Max(EffectsCanvas.ActualWidth,900),h=Math.Max(EffectsCanvas.ActualHeight,650);
+        double size=effect==2?1.5+_random.NextDouble()*1.5:effect==3?9+_random.NextDouble()*8:3+_random.NextDouble()*5;
+        p.Shape.Width=effect==2?size:effect==3?size*1.8:size; p.Shape.Height=effect==2?15+_random.NextDouble()*12:effect==3?size*.65:size;
+        p.Shape.Opacity=effect==2?.24+_random.NextDouble()*.28:.25+_random.NextDouble()*.55;
+        p.Shape.Fill=effect switch { 2=>new SolidColorBrush(Color.FromRgb(160,205,255)),3=>new SolidColorBrush(new[]{Color.FromRgb(210,145,70),Color.FromRgb(190,90,60),Color.FromRgb(210,180,90)}[_random.Next(3)]),_=>Brushes.White };
+        Canvas.SetLeft(p.Shape,_random.NextDouble()*w); Canvas.SetTop(p.Shape,randomY?_random.NextDouble()*h:-25);
+        p.Speed=effect==2?9+_random.NextDouble()*8:effect==3?1.2+_random.NextDouble()*2.2:.8+_random.NextDouble()*1.7;
+        p.Drift=effect==2?-.5+_random.NextDouble():effect==3?(_random.NextDouble()-.5)*1.4:(_random.NextDouble()-.5)*.8;
+        p.Shape.RenderTransform=new RotateTransform(p.Angle);
+    }
+    private void AnimateParticles()
+    {
+        if(!IsLoaded||EffectsCanvas.Visibility!=Visibility.Visible)return;
+        int effect=Math.Clamp(EffectCombo?.SelectedIndex ?? 1,0,4); if(effect==0||effect==4)return;
+        double w=Math.Max(EffectsCanvas.ActualWidth,900),h=Math.Max(EffectsCanvas.ActualHeight,650);
+        foreach(var p in _particles) { double px=Canvas.GetLeft(p.Shape)+p.Drift,py=Canvas.GetTop(p.Shape)+p.Speed; p.Angle+=p.RotationSpeed; if(effect==3)px+=Math.Sin(p.Angle/24)*.8; Canvas.SetLeft(p.Shape,px); Canvas.SetTop(p.Shape,py); p.Shape.RenderTransform=new RotateTransform(p.Angle); if(py>h+30||px< -30||px>w+30)ResetParticle(p,false); }
+    }
+    private sealed class VisualParticle
+    {
+        public Ellipse Shape{get;} public double Speed{get;set;} public double Drift{get;set;} public double Angle{get;set;} public double RotationSpeed{get;}
+        public VisualParticle(Ellipse shape,double speed,double drift,double angle,double rotationSpeed){Shape=shape;Speed=speed;Drift=drift;Angle=angle;RotationSpeed=rotationSpeed;}
+    }
+    private sealed record AppearanceSettings(int Theme,int Effect);
     private sealed record ProcessInfo(int Id, string Name, long Memory, string WindowTitle);
 }
