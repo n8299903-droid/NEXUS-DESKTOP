@@ -20,6 +20,8 @@ public partial class MainWindow : Window
     private readonly string _settingsFile;
     private readonly DispatcherTimer _effectsTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private readonly List<VisualParticle> _particles = new();
+    private readonly List<PreviewParticle> _previewParticles = new();
+    private string _wallpaperPath = "";
     private readonly Random _random = new();
     private string _spideTarget = "";
     private readonly PerformanceCounter? _cpu;
@@ -43,7 +45,7 @@ public partial class MainWindow : Window
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
         RefreshSystem(); LoadNotes(); LoadRemoteApps();
-        LoadAppearance(); InitializeParticles();
+        LoadAppearance(); InitializeParticles(); BuildEffectPreviews();
         try
         {
             _remote = new RemoteControlServer(_remoteAppsFile, message => Dispatcher.Invoke(() => RemoteStatus.Text = message));
@@ -558,12 +560,12 @@ public partial class MainWindow : Window
 
     private void LoadAppearance()
     {
-        try { if (File.Exists(_settingsFile)) { var s = System.Text.Json.JsonSerializer.Deserialize<AppearanceSettings>(File.ReadAllText(_settingsFile)); if (s != null) { ThemeCombo.SelectedIndex = Math.Clamp(s.Theme,0,3); EffectCombo.SelectedIndex = Math.Clamp(s.Effect,0,4); } } } catch { }
+        try { if (File.Exists(_settingsFile)) { var s = System.Text.Json.JsonSerializer.Deserialize<AppearanceSettings>(File.ReadAllText(_settingsFile)); if (s != null) { ThemeCombo.SelectedIndex = Math.Clamp(s.Theme,0,3); EffectCombo.SelectedIndex = Math.Clamp(s.Effect,0,4); _wallpaperPath = s.WallpaperPath ?? ""; } } } catch { }
         ApplyAppearance();
     }
     private void SaveAppearance_Click(object sender, RoutedEventArgs e)
     {
-        File.WriteAllText(_settingsFile, System.Text.Json.JsonSerializer.Serialize(new AppearanceSettings(ThemeCombo.SelectedIndex, EffectCombo.SelectedIndex)));
+        File.WriteAllText(_settingsFile, System.Text.Json.JsonSerializer.Serialize(new AppearanceSettings(ThemeCombo.SelectedIndex, EffectCombo.SelectedIndex, _wallpaperPath)));
         ApplyAppearance(); AppearanceStatus.Text = "Настройки сохранены. Они останутся после перезапуска NEXUS.";
     }
     private void ApplyAppearance()
@@ -578,8 +580,72 @@ public partial class MainWindow : Window
         if (AmbientBackground.Background is LinearGradientBrush b && b.GradientStops.Count >= 3) for (int k=0;k<3;k++) b.GradientStops[k].Color=palettes[t][k];
         int effect = Math.Clamp(EffectCombo?.SelectedIndex ?? 1,0,4);
         EffectsCanvas.Visibility = effect == 0 || effect == 4 ? Visibility.Collapsed : Visibility.Visible;
-        if (_particles.Count > 0) _effectsTimer.Start();
+        foreach (var particle in _particles) ResetParticle(particle, true);
+        if (!string.IsNullOrWhiteSpace(_wallpaperPath) && File.Exists(_wallpaperPath))
+        {
+            try { RootLayout.Background = new ImageBrush(new BitmapImage(new Uri(_wallpaperPath))) { Stretch = Stretch.UniformToFill, Opacity = 0.42 }; }
+            catch { RootLayout.Background = null; }
+        }
+        else RootLayout.Background = null;
+        if (!string.IsNullOrWhiteSpace(_wallpaperPath) && File.Exists(_wallpaperPath))
+        {
+            try { var img = new BitmapImage(new Uri(_wallpaperPath)); WallpaperStatus.Text = $"Выбрано: {Path.GetFileName(_wallpaperPath)} · {img.PixelWidth}×{img.PixelHeight}"; } catch { }
+        }
+        UpdatePreviewSelection();
+        _effectsTimer.Start();
     }
+    private void BuildEffectPreviews()
+    {
+        EffectPreviewGrid.Children.Clear(); _previewParticles.Clear();
+        foreach (var choice in new[] { (1, "Снег"), (2, "Дождь"), (3, "Листья"), (4, "Без частиц") })
+        {
+            int effect = choice.Item1;
+            var panel = new StackPanel();
+            var canvas = new Canvas { Width = 125, Height = 76, ClipToBounds = true, Background = new SolidColorBrush(Color.FromRgb(25,20,42)) };
+            panel.Children.Add(canvas);
+            panel.Children.Add(new TextBlock { Text = choice.Item2, Foreground = Brushes.White, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0,7,0,3) });
+            var card = new Border { Background = new SolidColorBrush(Color.FromRgb(30,24,48)), BorderBrush = new SolidColorBrush(Color.FromRgb(58,48,78)), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(6), Margin = new Thickness(0,0,8,0), Child = panel, Cursor = System.Windows.Input.Cursors.Hand, Tag = effect };
+            card.MouseLeftButtonUp += (_, _) => { EffectCombo.SelectedIndex = effect; ApplyAppearance(); };
+            EffectPreviewGrid.Children.Add(card);
+            if (effect == 4) { canvas.Children.Add(new TextBlock { Text = "NEXUS", Foreground = new SolidColorBrush(Color.FromRgb(153,126,220)), FontSize = 17, FontWeight = FontWeights.Bold, Margin = new Thickness(38,25,0,0) }); continue; }
+            for (int i = 0; i < 10; i++)
+            {
+                var shape = new Ellipse(); canvas.Children.Add(shape);
+                var p = new PreviewParticle(canvas, shape, effect, _random.NextDouble()*120, _random.NextDouble()*65, .7+_random.NextDouble()*1.7, (_random.NextDouble()-.5)*1.5);
+                ConfigurePreviewParticle(p); _previewParticles.Add(p);
+            }
+        }
+        UpdatePreviewSelection();
+    }
+    private void ConfigurePreviewParticle(PreviewParticle p)
+    {
+        double size = p.Effect == 2 ? 1.4 : p.Effect == 3 ? 9 : 4;
+        p.Shape.Width = p.Effect == 2 ? size : p.Effect == 3 ? size*1.6 : size;
+        p.Shape.Height = p.Effect == 2 ? 10 : p.Effect == 3 ? size*.65 : size;
+        p.Shape.Opacity = .8;
+        p.Shape.Fill = p.Effect switch { 2 => new SolidColorBrush(Color.FromRgb(155,205,255)), 3 => new SolidColorBrush(Color.FromRgb(214,155,75)), _ => Brushes.White };
+        Canvas.SetLeft(p.Shape,p.X); Canvas.SetTop(p.Shape,p.Y);
+    }
+    private void UpdatePreviewSelection()
+    {
+        if (EffectPreviewGrid == null || EffectCombo == null) return;
+        foreach (var child in EffectPreviewGrid.Children)
+            if (child is Border border && border.Tag is int effect)
+            { border.BorderBrush = effect == EffectCombo.SelectedIndex ? new SolidColorBrush(Color.FromRgb(177,139,255)) : new SolidColorBrush(Color.FromRgb(58,48,78)); border.BorderThickness = effect == EffectCombo.SelectedIndex ? new Thickness(2) : new Thickness(1); }
+    }
+    private void ChooseWallpaper_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Выбери обои для NEXUS", Filter = "Изображения (*.jpg;*.jpeg;*.png;*.bmp)|*.jpg;*.jpeg;*.png;*.bmp", CheckFileExists = true };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            var image = new BitmapImage(new Uri(dialog.FileName)); _wallpaperPath = dialog.FileName;
+            WallpaperStatus.Text = $"Выбрано: {Path.GetFileName(_wallpaperPath)} · {image.PixelWidth}×{image.PixelHeight}" + (image.PixelWidth >= 3840 && image.PixelHeight >= 2160 ? " · 4K" : " · ниже 4K, но использовать можно");
+            ApplyAppearance();
+        }
+        catch (Exception ex) { MessageBox.Show(this, "Не удалось открыть изображение: " + ex.Message, "Обои", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+    private void ClearWallpaper_Click(object sender, RoutedEventArgs e) { _wallpaperPath = ""; WallpaperStatus.Text = "Обои отключены."; ApplyAppearance(); }
     private void InitializeParticles()
     {
         EffectsCanvas.Children.Clear(); _particles.Clear();
@@ -605,12 +671,26 @@ public partial class MainWindow : Window
         int effect=Math.Clamp(EffectCombo?.SelectedIndex ?? 1,0,4); if(effect==0||effect==4)return;
         double w=Math.Max(EffectsCanvas.ActualWidth,900),h=Math.Max(EffectsCanvas.ActualHeight,650);
         foreach(var p in _particles) { double px=Canvas.GetLeft(p.Shape)+p.Drift,py=Canvas.GetTop(p.Shape)+p.Speed; p.Angle+=p.RotationSpeed; if(effect==3)px+=Math.Sin(p.Angle/24)*.8; Canvas.SetLeft(p.Shape,px); Canvas.SetTop(p.Shape,py); p.Shape.RenderTransform=new RotateTransform(p.Angle); if(py>h+30||px< -30||px>w+30)ResetParticle(p,false); }
+        foreach (var p in _previewParticles)
+        {
+            p.Y += p.Speed; p.X += p.Drift;
+            if (p.Effect == 3) p.X += Math.Sin(p.Y / 12) * .55;
+            if (p.Y > 82) { p.Y = -8; p.X = _random.NextDouble() * 120; }
+            if (p.X < -12) p.X = 130; if (p.X > 135) p.X = -8;
+            p.Angle += p.Effect == 3 ? 1.8 : .3;
+            Canvas.SetLeft(p.Shape,p.X); Canvas.SetTop(p.Shape,p.Y); p.Shape.RenderTransform = new RotateTransform(p.Angle);
+        }
     }
     private sealed class VisualParticle
     {
         public Ellipse Shape{get;} public double Speed{get;set;} public double Drift{get;set;} public double Angle{get;set;} public double RotationSpeed{get;}
         public VisualParticle(Ellipse shape,double speed,double drift,double angle,double rotationSpeed){Shape=shape;Speed=speed;Drift=drift;Angle=angle;RotationSpeed=rotationSpeed;}
     }
-    private sealed record AppearanceSettings(int Theme,int Effect);
+    private sealed class PreviewParticle
+    {
+        public Canvas Canvas { get; } public Ellipse Shape { get; } public int Effect { get; } public double X { get; set; } public double Y { get; set; } public double Speed { get; } public double Drift { get; } public double Angle { get; set; }
+        public PreviewParticle(Canvas canvas, Ellipse shape, int effect, double x, double y, double speed, double drift) { Canvas=canvas; Shape=shape; Effect=effect; X=x; Y=y; Speed=speed; Drift=drift; }
+    }
+    private sealed record AppearanceSettings(int Theme,int Effect,string? WallpaperPath = null);
     private sealed record ProcessInfo(int Id, string Name, long Memory, string WindowTitle);
 }
