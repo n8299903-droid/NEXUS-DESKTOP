@@ -93,43 +93,78 @@ public sealed class RemoteControlServer : IDisposable
                 if (method == "GET" && path == "/status")
                 { await Respond(stream, 200, JsonSerializer.Serialize(new { computer = Environment.MachineName, user = Environment.UserName }), "application/json"); return; }
                 if (method == "GET" && path == "/apps")
-                { await Respond(stream, 200, JsonSerializer.Serialize(ReadApps().Select(a => new { a.Id, a.Name })), "application/json"); return; }
+                {
+                    var apps = ReadApps().Select(a => new { id = a.Id, name = a.Name, available = File.Exists(a.Path), kind = a.Path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? "Ярлык Windows" : "EXE" });
+                    await Respond(stream, 200, JsonSerializer.Serialize(apps), "application/json"); return;
+                }
                 if (method == "POST" && path == "/launch")
                 {
                     using var doc = JsonDocument.Parse(body);
-                    string id = doc.RootElement.GetProperty("id").GetString() ?? "";
-                    var app = ReadApps().FirstOrDefault(a => a.Id == id);
-                    if (app == null || !File.Exists(app.Path)) { await Respond(stream, 404, "{\"error\":\"Ярлык или файл приложения не найден на ПК. Обнови список на компьютере.\"}", "application/json"); return; }
-                    _status($"Запрос с телефона: запуск {app.Name}…");
-                    ProcessStartInfo start;
-                    if (app.Path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("id", out var idElement) || idElement.ValueKind != JsonValueKind.String)
+                    { await Respond(stream, 400, JsonSerializer.Serialize(new { error = "Не выбрано приложение. Обнови страницу и выбери программу из списка." }), "application/json"); return; }
+                    string id = idElement.GetString() ?? "";
+                    var app = ReadApps().FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.Ordinal));
+                    if (app == null)
+                    { await Respond(stream, 404, JsonSerializer.Serialize(new { error = "Эта программа больше не добавлена в NEXUS. Обнови список на телефоне." }), "application/json"); return; }
+                    if (string.IsNullOrWhiteSpace(app.Name) || string.IsNullOrWhiteSpace(app.Path))
+                    { await Respond(stream, 409, JsonSerializer.Serialize(new { error = "У записи приложения не хватает названия или пути. Удали её и добавь заново на ПК." }), "application/json"); return; }
+                    if (!File.Exists(app.Path))
+                    { await Respond(stream, 404, JsonSerializer.Serialize(new { error = $"Файл или ярлык «{app.Name}» не найден. На ПК заново найди приложение и обнови список." }), "application/json"); return; }
+
+                    _status($"Телефон запросил запуск: {app.Name}");
+                    try
                     {
-                        start = new ProcessStartInfo("explorer.exe") { UseShellExecute = true };
-                        start.ArgumentList.Add(app.Path);
+                        var start = new ProcessStartInfo(app.Path)
+                        {
+                            UseShellExecute = true,
+                            WorkingDirectory = Path.GetDirectoryName(app.Path) ?? Environment.CurrentDirectory
+                        };
+                        var started = Process.Start(start);
+                        if (started == null) throw new InvalidOperationException("Windows не подтвердила запуск. Проверь ярлык и права доступа.");
+                        _status($"Команда запуска отправлена: {app.Name}");
+                        await Respond(stream, 200, JsonSerializer.Serialize(new { ok = true, name = app.Name, computer = Environment.MachineName, message = $"Команда запуска «{app.Name}» отправлена компьютеру {Environment.MachineName}." }), "application/json"); return;
                     }
-                    else
+                    catch (System.ComponentModel.Win32Exception)
                     {
-                        start = new ProcessStartInfo(app.Path) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(app.Path) ?? Environment.CurrentDirectory };
+                        _status($"Windows не смогла запустить: {app.Name}");
+                        await Respond(stream, 500, JsonSerializer.Serialize(new { error = $"Windows не смогла открыть «{app.Name}». На ПК проверь путь к приложению или заново добавь его ярлык." }), "application/json"); return;
                     }
-                    var started = Process.Start(start);
-                    if (started == null) throw new InvalidOperationException("Windows не подтвердила запуск приложения.");
-                    _status($"Приложение запущено с телефона: {app.Name}");
-                    await Respond(stream, 200, JsonSerializer.Serialize(new { ok = true, message = $"{app.Name}: команда запуска выполнена на компьютере {Environment.MachineName}." }), "application/json"); return;
                 }
                 await Respond(stream, 404, "{\"error\":\"Не найдено\"}", "application/json");
             }
+            catch (KeyNotFoundException)
+            {
+                _status("Запрос с телефона отклонён: в данных отсутствует обязательное поле.");
+                try { await Respond(client.GetStream(), 400, JsonSerializer.Serialize(new { error = "В запросе не хватает данных. Обнови страницу NEXUS REMOTE и попробуй снова." }), "application/json"); } catch { }
+            }
+            catch (JsonException)
+            {
+                _status("Получен некорректный запрос от телефона.");
+                try { await Respond(client.GetStream(), 400, JsonSerializer.Serialize(new { error = "Не удалось прочитать запрос. Обнови страницу и подключись заново." }), "application/json"); } catch { }
+            }
             catch (Exception ex)
             {
-                _status($"Ошибка удалённого запуска: {ex.GetType().Name}: {ex.Message}");
-                try { await Respond(client.GetStream(), 500, JsonSerializer.Serialize(new { error = ex.Message }), "application/json"); } catch { }
+                _status($"Сбой удалённого запуска ({ex.GetType().Name}). Подробности записаны в диагностике.");
+                try { await Respond(client.GetStream(), 500, JsonSerializer.Serialize(new { error = "NEXUS не смог запустить выбранное приложение. На ПК проверь его ярлык и повтори добавление." }), "application/json"); } catch { }
             }
         }
     }
 
     private List<RemoteApp> ReadApps()
     {
-        try { return File.Exists(_appsFile) ? JsonSerializer.Deserialize<List<RemoteApp>>(File.ReadAllText(_appsFile)) ?? new() : new(); }
-        catch { return new(); }
+        try
+        {
+            if (!File.Exists(_appsFile)) return new();
+            var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            return JsonSerializer.Deserialize<List<RemoteApp>>(File.ReadAllText(_appsFile), options)?
+                .Where(a => a != null && !string.IsNullOrWhiteSpace(a.Id) && !string.IsNullOrWhiteSpace(a.Name) && !string.IsNullOrWhiteSpace(a.Path))
+                .GroupBy(a => a.Id, StringComparer.Ordinal).Select(g => g.First()).ToList() ?? new();
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            _status("Не удалось прочитать список приложений NEXUS. Открой панель на ПК и пересохрани список.");
+            return new();
+        }
     }
     private static async Task Respond(NetworkStream stream, int status, string body, string type)
     {
