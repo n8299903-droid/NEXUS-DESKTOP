@@ -243,14 +243,16 @@ if(token)show();
         private static readonly Guid AudioEndpointVolumeId = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
         private const int ClsctxAll = 23;
 
-        public static object Get()
+        public sealed record VolumeState(int volume, bool muted);
+
+        public static VolumeState Get()
         {
             IAudioEndpointVolume endpoint = GetEndpoint();
             try
             {
                 endpoint.GetMasterVolumeLevelScalar(out float scalar);
                 endpoint.GetMute(out int muted);
-                return new { volume = (int)Math.Round(Math.Clamp(scalar, 0f, 1f) * 100), muted = muted != 0 };
+                return new VolumeState((int)Math.Round(Math.Clamp(scalar, 0f, 1f) * 100), muted != 0);
             }
             finally { Marshal.ReleaseComObject(endpoint); }
         }
