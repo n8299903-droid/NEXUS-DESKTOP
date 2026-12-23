@@ -50,11 +50,11 @@ public partial class MainWindow : Window
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        RefreshSystem(); LoadNotes(); LoadRemoteApps();
+        EnsureDesktopShortcut(); RefreshSystem(); LoadNotes(); LoadRemoteApps();
         LoadAppearance(); InitializeParticles(); BuildEffectPreviews();
         try
         {
-            _remote = new RemoteControlServer(_remoteAppsFile, message => Dispatcher.Invoke(() => RemoteStatus.Text = message));
+            _remote = new RemoteControlServer(_remoteAppsFile, Path.Combine(_dataDir, "remote-token.dpapi"), message => Dispatcher.Invoke(() => RemoteStatus.Text = message));
             _remote.Start();
             RemoteAddress.Text = $"http://{_remote.LocalAddress}:{RemoteControlServer.Port}";
             RemotePin.Text = _remote.PairingCode;
@@ -457,6 +457,33 @@ public partial class MainWindow : Window
         if (MessageBox.Show($"Удалить {selected.Name} из панели удалённого доступа?", "Подтверждение", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         var apps = GetRemoteApps(); apps.RemoveAll(a => a.Id == selected.Id); SaveRemoteApps(apps); LoadRemoteApps();
     }
+    private void RevokeRemotePairing_Click(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(this, "Отозвать постоянную привязку телефона? После этого потребуется перезапустить NEXUS и подключить телефон заново.", "NEXUS REMOTE", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        _remote?.RevokePairing();
+    }
+
+    private void EnsureDesktopShortcut()
+    {
+        try
+        {
+            string? exe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe)) return;
+            string shortcutPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "NEXUS DESKTOP.lnk");
+            if (File.Exists(shortcutPath)) return;
+            Type? shellType = Type.GetTypeFromProgID("WScript.Shell");
+            if (shellType == null) return;
+            dynamic shell = Activator.CreateInstance(shellType)!;
+            dynamic shortcut = shell.CreateShortcut(shortcutPath);
+            shortcut.TargetPath = exe;
+            shortcut.WorkingDirectory = Path.GetDirectoryName(exe);
+            shortcut.IconLocation = exe + ",0";
+            shortcut.Description = "NEXUS DESKTOP";
+            shortcut.Save();
+        }
+        catch { }
+    }
+
     private void ShowQr_Click(object sender, RoutedEventArgs e)
     {
         try
