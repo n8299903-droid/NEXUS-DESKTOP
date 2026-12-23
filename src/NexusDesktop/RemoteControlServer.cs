@@ -93,6 +93,23 @@ public sealed class RemoteControlServer : IDisposable
 
                 if (method == "GET" && path == "/status")
                 { await Respond(stream, 200, JsonSerializer.Serialize(new { computer = Environment.MachineName, user = Environment.UserName }), "application/json"); return; }
+                if (method == "GET" && path == "/volume")
+                {
+                    var volume = AudioEndpoint.Get();
+                    await Respond(stream, 200, JsonSerializer.Serialize(volume), "application/json"); return;
+                }
+                if (method == "POST" && path == "/volume")
+                {
+                    using var doc = JsonDocument.Parse(body);
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("volume", out var volumeElement) || !volumeElement.TryGetInt32(out int percent))
+                    { await Respond(stream, 400, JsonSerializer.Serialize(new { error = "Укажи громкость от 0 до 100." }), "application/json"); return; }
+                    percent = Math.Clamp(percent, 0, 100);
+                    bool muted = doc.RootElement.TryGetProperty("muted", out var muteElement) && muteElement.ValueKind == JsonValueKind.True;
+                    AudioEndpoint.Set(percent / 100f, muted);
+                    var current = AudioEndpoint.Get();
+                    _status($"Громкость компьютера изменена с телефона: {current.volume}%.");
+                    await Respond(stream, 200, JsonSerializer.Serialize(current), "application/json"); return;
+                }
                 if (method == "GET" && path == "/apps")
                 {
                     var apps = ReadApps().Select(a => new { id = a.Id, name = a.Name, available = File.Exists(a.Path), kind = a.Path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? "Ярлык Windows" : "EXE" });
@@ -204,18 +221,116 @@ public sealed class RemoteControlServer : IDisposable
 </style></head><body><main class="wrap"><div class="brand"><div class="logo">N</div><div><b>NEXUS REMOTE</b><small>DESKTOP CONTROL</small></div></div>
 <section class="hero"><div class="eyebrow">ЛИЧНАЯ ПАНЕЛЬ</div><h1>Управление компьютером</h1><div class="muted">Запускай выбранные программы на своём ПК прямо с телефона.</div></section>
 <section class="panel" id="pair"><b>Подключение к компьютеру</b><div class="muted">Введи одноразовый код из NEXUS DESKTOP.</div><div class="inputrow"><input id="pin" inputmode="numeric" maxlength="6" placeholder="••••••"><button onclick="pairNow()">Подключить</button></div></section>
-<section class="panel hidden" id="controls"><b id="pc">Компьютер подключён</b><div class="muted">Это список программ, разрешённых на этом ПК. Нажми «Запустить» — приложение откроется на компьютере, не на телефоне.</div><div class="toolbar"><span class="muted" id="appcount">Загружаю список…</span><button onclick="refreshApps()">↻ Обновить список</button></div><div class="panel" style="margin-top:14px"><b>Питание компьютера</b><div class="muted" style="margin:5px 0 12px">Команды выполняются на подключённом ПК. Перед выключением и перезагрузкой потребуется подтверждение.</div><div class="grid"><button onclick="power('sleep')">☾ Сон</button><button onclick="power('restart')">↻ Перезагрузка</button><button style="grid-column:1/-1;background:linear-gradient(135deg,#a94c63,#733044)" onclick="power('shutdown')">⏻ Выключить компьютер</button></div></div><div class="grid" id="apps"></div></section><div id="msg"></div></main>
+<section class="panel hidden" id="controls"><b id="pc">Компьютер подключён</b><div class="muted">Это список программ, разрешённых на этом ПК. Нажми «Запустить» — приложение откроется на компьютере, не на телефоне.</div><div class="toolbar"><span class="muted" id="appcount">Загружаю список…</span><button onclick="refreshApps()">↻ Обновить список</button></div><div class="panel" style="margin-top:14px"><b>Звук компьютера</b><div class="muted" style="margin:5px 0 10px">Системная громкость Windows</div><div style="display:flex;align-items:center;gap:10px"><button onclick="changeVolume(-5)">−</button><input id="volume" type="range" min="0" max="100" value="35" oninput="document.getElementById('volumeValue').textContent=this.value+'%'" onchange="setVolume()" style="flex:1;padding:0;letter-spacing:0;accent-color:#9876ef"><button onclick="changeVolume(5)">+</button><b id="volumeValue">—</b></div><div class="toolbar"><span class="muted" id="muteState">Загрузка громкости…</span><button id="muteButton" onclick="toggleMute()">Загрузка…</button></div></div><div class="panel" style="margin-top:14px"><b>Питание компьютера</b><div class="muted" style="margin:5px 0 12px">Команды выполняются на подключённом ПК. Перед выключением и перезагрузкой потребуется подтверждение.</div><div class="grid"><button onclick="power('sleep')">☾ Сон</button><button onclick="power('restart')">↻ Перезагрузка</button><button style="grid-column:1/-1;background:linear-gradient(135deg,#a94c63,#733044)" onclick="power('shutdown')">⏻ Выключить компьютер</button></div></div><div class="grid" id="apps"></div></section><div id="msg"></div></main>
 <script>
 let token=localStorage.getItem('nexusRemoteToken');const $=id=>document.getElementById(id);
 async function pairNow(){try{let r=await fetch('/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:$('pin').value})});let d=await r.json();if(!r.ok)throw Error(d.error);token=d.token;localStorage.setItem('nexusRemoteToken',token);await show()}catch(e){$('msg').textContent=e.message}}
 async function api(path,body){let r=await fetch(path,{method:body?'POST':'GET',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});let d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка запроса');return d}
 async function launch(id){try{$('msg').textContent='Отправляю команду на ПК…';let d=await api('/launch',{id});$('msg').textContent=d.message||'Команда отправлена на компьютер.'}catch(e){$('msg').textContent=e.message}}
 async function power(action){const labels={sleep:'перевести компьютер в спящий режим',restart:'перезагрузить компьютер',shutdown:'выключить компьютер'};if(action!=='sleep'&&!confirm('Точно '+labels[action]+'? Несохранённые данные могут быть потеряны.'))return;if(action==='sleep'&&!confirm('Перевести подключённый компьютер в спящий режим?'))return;try{$('msg').textContent='Отправляю команду питания на ПК…';let d=await api('/power',{action});$('msg').textContent=d.message||'Команда питания отправлена.'}catch(e){$('msg').textContent=e.message}}
+async function refreshVolume(){try{let v=await api('/volume');$('volume').value=v.volume;$('volumeValue').textContent=v.volume+'%';$('muteState').textContent=v.muted?'Звук выключен':'Звук включён';$('muteButton').textContent=v.muted?'Включить звук':'Выключить звук';$('muteButton').dataset.muted=v.muted?'1':'0'}catch(e){$('muteState').textContent='Не удалось получить громкость';$('msg').textContent=e.message}}
+async function setVolume(){try{let d=await api('/volume',{volume:Number($('volume').value),muted:false});$('volumeValue').textContent=d.volume+'%';$('muteState').textContent=d.muted?'Звук выключен':'Звук включён';$('muteButton').textContent=d.muted?'Включить звук':'Выключить звук';$('muteButton').dataset.muted=d.muted?'1':'0'}catch(e){$('msg').textContent=e.message}}
+async function changeVolume(delta){$('volume').value=Math.max(0,Math.min(100,Number($('volume').value)+delta));$('volumeValue').textContent=$('volume').value+'%';await setVolume()}
+async function toggleMute(){try{let muted=$('muteButton').dataset.muted!=='1';let d=await api('/volume',{volume:Number($('volume').value),muted:muted});$('muteState').textContent=d.muted?'Звук выключен':'Звук включён';$('muteButton').textContent=d.muted?'Включить звук':'Выключить звук';$('muteButton').dataset.muted=d.muted?'1':'0'}catch(e){$('msg').textContent=e.message}}
 async function refreshApps(){try{let apps=await api('/apps');$('apps').replaceChildren();$('appcount').textContent='Доступно программ: '+apps.length;for(const a of apps){let el=document.createElement('div');el.className='app';let head=document.createElement('div');head.className='apphead';let ico=document.createElement('div');ico.className='appicon';ico.textContent=(a.name||'?').trim().charAt(0).toUpperCase();let title=document.createElement('div');let name=document.createElement('b');name.textContent=a.name||'Приложение без названия';let meta=document.createElement('small');meta.textContent=a.kind||'Приложение';title.append(name,meta);head.append(ico,title);let btn=document.createElement('button');btn.textContent=a.available?'▶ Запустить':'Файл не найден на ПК';btn.disabled=!a.available;btn.onclick=()=>launch(a.id);el.append(head,btn);$('apps').append(el)}if(!apps.length){let empty=document.createElement('div');empty.className='muted';empty.textContent='Список пока пуст. На компьютере открой NEXUS → Панель администратора → «Найти приложения автоматически», затем обнови список здесь.';$('apps').append(empty)}}catch(e){$('msg').textContent=e.message}}
-async function show(){try{let d=await api('/status');$('pc').textContent=d.computer+' · '+d.user;$('pair').classList.add('hidden');$('controls').classList.remove('hidden');await refreshApps()}catch(e){localStorage.removeItem('nexusRemoteToken');token=null;$('msg').textContent=e.message}}
+async function show(){try{let d=await api('/status');$('pc').textContent=d.computer+' · '+d.user;$('pair').classList.add('hidden');$('controls').classList.remove('hidden');await refreshApps();await refreshVolume()}catch(e){localStorage.removeItem('nexusRemoteToken');token=null;$('msg').textContent=e.message}}
 if(token)show();
 </script></body></html>
 """;
+    private static class AudioEndpoint
+    {
+        private static readonly Guid DeviceEnumeratorId = new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E");
+        private static readonly Guid AudioEndpointVolumeId = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
+        private const int ClsctxAll = 23;
+
+        public static object Get()
+        {
+            IAudioEndpointVolume endpoint = GetEndpoint();
+            try
+            {
+                endpoint.GetMasterVolumeLevelScalar(out float scalar);
+                endpoint.GetMute(out int muted);
+                return new { volume = (int)Math.Round(Math.Clamp(scalar, 0f, 1f) * 100), muted = muted != 0 };
+            }
+            finally { Marshal.ReleaseComObject(endpoint); }
+        }
+
+        public static void Set(float scalar, bool muted)
+        {
+            IAudioEndpointVolume endpoint = GetEndpoint();
+            try
+            {
+                Guid context = Guid.Empty;
+                endpoint.SetMasterVolumeLevelScalar(Math.Clamp(scalar, 0f, 1f), ref context);
+                endpoint.SetMute(muted ? 1 : 0, ref context);
+            }
+            finally { Marshal.ReleaseComObject(endpoint); }
+        }
+
+        private static IAudioEndpointVolume GetEndpoint()
+        {
+            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+            IMMDevice? device = null;
+            try
+            {
+                enumerator.GetDefaultAudioEndpoint(0, 1, out device);
+                Guid iid = AudioEndpointVolumeId;
+                device.Activate(ref iid, ClsctxAll, IntPtr.Zero, out object endpoint);
+                return (IAudioEndpointVolume)endpoint;
+            }
+            finally
+            {
+                if (device != null) Marshal.ReleaseComObject(device);
+                Marshal.ReleaseComObject(enumerator);
+            }
+        }
+
+        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+        private class MMDeviceEnumerator { }
+
+        [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IMMDeviceEnumerator
+        {
+            void EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
+            void GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
+            void GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
+            void RegisterEndpointNotificationCallback(IntPtr client);
+            void UnregisterEndpointNotificationCallback(IntPtr client);
+        }
+
+        [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IMMDevice
+        {
+            void Activate(ref Guid iid, int clsctx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object interfacePointer);
+            void OpenPropertyStore(int access, out IntPtr properties);
+            void GetId(out IntPtr id);
+            void GetState(out int state);
+        }
+
+        [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IAudioEndpointVolume
+        {
+            void RegisterControlChangeNotify(IntPtr notify);
+            void UnregisterControlChangeNotify(IntPtr notify);
+            void GetChannelCount(out uint channelCount);
+            void SetMasterVolumeLevel(float level, ref Guid eventContext);
+            void SetMasterVolumeLevelScalar(float level, ref Guid eventContext);
+            void GetMasterVolumeLevel(out float level);
+            void GetMasterVolumeLevelScalar(out float level);
+            void SetChannelVolumeLevel(uint channel, float level, ref Guid eventContext);
+            void SetChannelVolumeLevelScalar(uint channel, float level, ref Guid eventContext);
+            void GetChannelVolumeLevel(uint channel, out float level);
+            void GetChannelVolumeLevelScalar(uint channel, out float level);
+            void SetMute(int isMuted, ref Guid eventContext);
+            void GetMute(out int isMuted);
+            void GetVolumeStepInfo(out uint step, out uint stepCount);
+            void VolumeStepUp(ref Guid eventContext);
+            void VolumeStepDown(ref Guid eventContext);
+            void QueryHardwareSupport(out uint hardwareSupportMask);
+            void GetVolumeRange(out float min, out float max, out float increment);
+        }
+    }
+
     [DllImport("powrprof.dll", SetLastError = true, EntryPoint = "SetSuspendState")]
     [return: MarshalAs(UnmanagedType.U1)]
     private static extern bool SetSuspendState(
