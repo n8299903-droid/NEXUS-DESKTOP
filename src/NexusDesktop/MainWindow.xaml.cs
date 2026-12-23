@@ -2,6 +2,7 @@ using Microsoft.Win32;
 using System.Diagnostics;
 using System.IO;
 using System.Media;
+using System.Speech.Synthesis;
 using System.Management;
 using System.Net.NetworkInformation;
 using System.Windows;
@@ -32,6 +33,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, string> _startupLaunchTargets = new(StringComparer.OrdinalIgnoreCase);
     private RemoteControlServer? _remote;
     private VoiceAssistantService? _voiceAssistant;
+    private SpeechSynthesizer? _voiceSpeaker;
 
     public MainWindow()
     {
@@ -60,7 +62,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) { RemoteStatus.Text = "Удалённый пульт не запущен: " + ex.Message; }
     }
-    protected override void OnClosed(EventArgs e) { _voiceAssistant?.Dispose(); _remote?.Dispose(); _effectsTimer.Stop(); base.OnClosed(e); }
+    protected override void OnClosed(EventArgs e) { _voiceAssistant?.Dispose(); _voiceSpeaker?.Dispose(); _remote?.Dispose(); _effectsTimer.Stop(); base.OnClosed(e); }
     private void Refresh_Click(object sender, RoutedEventArgs e) { RefreshSystem(); StatusText.Text = "Данные обновлены"; }
     private void RefreshSystem()
     {
@@ -139,12 +141,12 @@ public partial class MainWindow : Window
         VoiceStartButton.IsEnabled = false;
         VoiceProgressBar.Visibility = Visibility.Visible;
         VoiceProgressBar.Value = 0;
-        VoiceProgressText.Text = "Проверка русской модели…";
+        VoiceProgressText.Text = "Проверка русской и английской моделей…";
         try
         {
             if (!VoiceAssistantService.IsModelInstalled)
             {
-                VoiceStatus.Text = "Загружаю русскую модель распознавания. Это нужно сделать только один раз.";
+                VoiceStatus.Text = "Загружаю русскую и английскую модели распознавания. Это нужно сделать один раз; общий размер загрузки может быть около 100 МБ.";
                 var progress = new Progress<int>(value =>
                 {
                     VoiceProgressBar.Value = value;
@@ -161,12 +163,13 @@ public partial class MainWindow : Window
             {
                 SystemSounds.Asterisk.Play();
                 VoiceStatus.Text = "Джарвис активирован. Говори команду.";
+                SpeakVoiceResponse("Слушаю команду", "I am listening");
             });
             _voiceAssistant.CommandReceived += command => Dispatcher.InvokeAsync(() => ExecuteVoiceCommand(command));
             _voiceAssistant.Start();
             VoiceStopButton.IsEnabled = true;
-            VoiceStatus.Text = "Слушаю. Скажи «Джарвис».";
-            VoiceProgressText.Text = "Русская модель установлена локально.";
+            VoiceStatus.Text = "Слушаю. Скажи «Джарвис» или «Jarvis».";
+            VoiceProgressText.Text = "Обе модели установлены локально. Интернет больше не нужен.";
         }
         catch (Exception ex)
         {
@@ -193,8 +196,11 @@ public partial class MainWindow : Window
     private void ExecuteVoiceCommand(string command)
     {
         string requested = command.Trim().Trim('.', ',', '!', '?', ':', ';');
+        requested = System.Text.RegularExpressions.Regex.Replace(requested,
+            @"^(jarvis|джарвис|джарвес|жарвис)[\s,.:;!-]*", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
+
         string appQuery = requested;
-        foreach (string prefix in new[] { "запусти ", "открой ", "включи ", "стартуй ", "запуск " })
+        foreach (string prefix in new[] { "запусти ", "открой ", "включи ", "стартуй ", "запуск ", "open ", "launch ", "start ", "run " })
         {
             if (requested.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             {
@@ -206,32 +212,82 @@ public partial class MainWindow : Window
         string appName = NormalizeVoiceName(appQuery);
         if (appName.Contains("диспетчерзадач") || appName == "taskmanager")
         {
-            Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true });
+            try { Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); }
+            catch (Exception ex) { VoiceStatus.Text = "Не удалось открыть Диспетчер задач: " + ex.Message; SpeakVoiceResponse("Не удалось открыть Диспетчер задач", "Could not open Task Manager"); return; }
             VoiceStatus.Text = "Открываю Диспетчер задач.";
+            SpeakVoiceResponse("Открываю Диспетчер задач", "Opening Task Manager");
             return;
         }
-        if (appName is "проводник" or "explorer" or "файлы")
+        if (appName is "проводник" or "explorer" or "файлы" or "fileexplorer")
         {
-            Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true });
+            try { Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true }); }
+            catch (Exception ex) { VoiceStatus.Text = "Не удалось открыть Проводник: " + ex.Message; SpeakVoiceResponse("Не удалось открыть Проводник", "Could not open File Explorer"); return; }
             VoiceStatus.Text = "Открываю Проводник.";
+            SpeakVoiceResponse("Открываю Проводник", "Opening File Explorer");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(appQuery))
+        {
+            VoiceStatus.Text = "Не расслышал название приложения. Повтори команду.";
+            SpeakVoiceResponse("Не расслышал название приложения", "I did not catch the app name");
             return;
         }
 
         string? target = FindVoiceLaunchTarget(appQuery);
         if (target == null)
         {
-            VoiceStatus.Text = $"Не нашёл «{appQuery}». Добавь ярлык приложения в меню Пуск или в Панель администратора NEXUS.";
+            VoiceStatus.Text = $"Не нашёл «{appQuery}». Проверь ярлык в меню Пуск или добавь его в Панель администратора NEXUS.";
+            SpeakVoiceResponse($"Не нашёл приложение {appQuery}", $"I could not find {appQuery}");
             return;
         }
 
         try
         {
             LaunchWindowsTarget(target);
-            VoiceStatus.Text = $"Команда выполнена: запускаю «{appQuery}».";
+            string displayName = Path.GetFileNameWithoutExtension(target);
+            if (string.IsNullOrWhiteSpace(displayName)) displayName = appQuery;
+            VoiceStatus.Text = $"Запускаю «{displayName}».";
+            SpeakVoiceResponse($"Запускаю {displayName}", $"Opening {displayName}");
         }
         catch (Exception ex)
         {
             VoiceStatus.Text = $"Не удалось запустить «{appQuery}»: {ex.Message}";
+            SpeakVoiceResponse($"Не удалось запустить {appQuery}", $"Could not launch {appQuery}");
+        }
+    }
+
+    private void SpeakVoiceResponse(string russianText, string englishText)
+    {
+        try
+        {
+            _voiceSpeaker ??= new SpeechSynthesizer();
+            var voices = _voiceSpeaker.GetInstalledVoices()
+                .Where(v => v.Enabled)
+                .Select(v => v.VoiceInfo)
+                .ToList();
+            var russianVoice = voices.FirstOrDefault(v => v.Culture.Name.StartsWith("ru", StringComparison.OrdinalIgnoreCase));
+            var englishVoice = voices.FirstOrDefault(v => v.Culture.Name.StartsWith("en", StringComparison.OrdinalIgnoreCase));
+
+            _voiceSpeaker.SpeakAsyncCancelAll();
+            if (russianVoice != null)
+            {
+                _voiceSpeaker.SelectVoice(russianVoice.Name);
+                _voiceSpeaker.SpeakAsync(russianText);
+            }
+            else if (englishVoice != null)
+            {
+                _voiceSpeaker.SelectVoice(englishVoice.Name);
+                _voiceSpeaker.SpeakAsync(englishText);
+            }
+            else
+            {
+                VoiceStatus.Text += " Голосовой ответ недоступен: в Windows не установлены голоса русского или английского языка.";
+            }
+        }
+        catch (Exception ex)
+        {
+            VoiceStatus.Text += " Не удалось озвучить ответ: " + ex.Message;
         }
     }
 
@@ -240,11 +296,10 @@ public partial class MainWindow : Window
         string wanted = NormalizeVoiceName(query);
         if (wanted.Length == 0) return null;
 
-        var remote = GetRemoteApps()
-            .Select(app => new { app.Path, Name = NormalizeVoiceName(app.Name) })
-            .FirstOrDefault(app => app.Name == wanted || app.Name.Contains(wanted) || wanted.Contains(app.Name));
-        if (remote != null && (File.Exists(remote.Path) || remote.Path.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase)))
-            return remote.Path;
+        var remoteApps = GetRemoteApps();
+        var remoteExact = remoteApps.FirstOrDefault(app => NormalizeVoiceName(app.Name) == wanted);
+        if (remoteExact != null && (File.Exists(remoteExact.Path) || remoteExact.Path.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase)))
+            return remoteExact.Path;
 
         var folders = new[]
         {
@@ -264,8 +319,8 @@ public partial class MainWindow : Window
                     string name = NormalizeVoiceName(Path.GetFileNameWithoutExtension(path));
                     if (name.Length == 0) continue;
                     if (name == wanted) matches.Add((path, 100));
-                    else if (name.Contains(wanted)) matches.Add((path, 80));
-                    else if (wanted.Contains(name) && name.Length >= 4) matches.Add((path, 60));
+                    else if (name.StartsWith(wanted, StringComparison.Ordinal)) matches.Add((path, 80));
+                    else if (wanted.StartsWith(name, StringComparison.Ordinal) && name.Length >= 4) matches.Add((path, 60));
                 }
             }
             catch { }
@@ -276,11 +331,17 @@ public partial class MainWindow : Window
     private static string NormalizeVoiceName(string value)
     {
         string text = value.ToLowerInvariant()
+            .Replace("с тим", "steam")
+            .Replace("стим", "steam")
+            .Replace("стимм", "steam")
+            .Replace("роблокс", "roblox")
             .Replace("роблокс", "roblox")
             .Replace("дискорд", "discord")
             .Replace("телеграм", "telegram")
             .Replace("макс", "max")
-            .Replace("спайди", "spide");
+            .Replace("спайди", "spide")
+            .Replace("джарвис", "")
+            .Replace("jarvis", "");
         return new string(text.Where(char.IsLetterOrDigit).ToArray());
     }
 
