@@ -17,6 +17,8 @@ public sealed class RemoteControlServer : IDisposable
     private readonly string _appsFile;
     private readonly Action<string> _status;
     private string? _token;
+    private bool _pinUsed;
+    private readonly DateTime _pinExpiresUtc = DateTime.UtcNow.AddMinutes(10);
     private int _failedPins;
     private DateTime _lockoutUntil = DateTime.MinValue;
     public const int Port = 47821;
@@ -69,6 +71,7 @@ public sealed class RemoteControlServer : IDisposable
                 if (method == "POST" && path == "/pair")
                 {
                     if (DateTime.UtcNow < _lockoutUntil) { await Respond(stream, 429, "{\"error\":\"Слишком много попыток. Подожди 60 секунд.\"}", "application/json"); return; }
+                    if (_pinUsed || DateTime.UtcNow > _pinExpiresUtc) { await Respond(stream, 410, "{\"error\":\"Код уже использован или истёк. Перезапусти NEXUS DESKTOP для нового кода.\"}", "application/json"); return; }
                     using var doc = JsonDocument.Parse(body);
                     string pin = doc.RootElement.GetProperty("pin").GetString() ?? "";
                     bool valid = pin.Length == _pin.Length && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(pin), Encoding.UTF8.GetBytes(_pin));
@@ -78,7 +81,7 @@ public sealed class RemoteControlServer : IDisposable
                         if (_failedPins >= 5) { _lockoutUntil = DateTime.UtcNow.AddSeconds(60); _failedPins = 0; }
                         await Respond(stream, 401, "{\"error\":\"Неверный код\"}", "application/json"); return;
                     }
-                    _failedPins = 0; _token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+                    _failedPins = 0; _pinUsed = true; _token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
                     await Respond(stream, 200, JsonSerializer.Serialize(new { token = _token }), "application/json"); return;
                 }
 
