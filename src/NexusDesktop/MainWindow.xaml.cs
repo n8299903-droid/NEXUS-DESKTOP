@@ -237,8 +237,8 @@ public partial class MainWindow : Window
     private static string ExtractExecutable(string command)
     {
         string expanded = Environment.ExpandEnvironmentVariables(command.Trim());
-        if (expanded.StartsWith("\\\"")) {
-            int end = expanded.IndexOf("\\\"", 1);
+        if (expanded.StartsWith("\"")) {
+            int end = expanded.IndexOf("\"", 1);
             if (end > 1) return expanded[1..end];
         }
         int exe = expanded.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
