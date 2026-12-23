@@ -43,8 +43,8 @@
       <StackPanel>
        <TextBlock Text="ПАНЕЛЬ АДМИНИСТРАТОРА" Foreground="#B69AFF" FontSize="10" FontWeight="Bold"/>
        <TextBlock Text="Приложения для NEXUS REMOTE" FontSize="21" FontWeight="SemiBold" Margin="0,7,0,5"/>
-       <TextBlock Text="Добавляй программы, которыми разрешаешь управлять с телефона. Запуск выполняется на этом ПК; в список попадают только выбранные тобой приложения." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,16"/>
-       <WrapPanel><Button Content="＋  Добавить EXE" Click="AddRemoteApp_Click" Background="#7453C6" Margin="0,0,8,8"/><Button Content="Изменить" Click="EditRemoteApp_Click" Margin="0,0,8,8"/><Button Content="Удалить" Click="DeleteRemoteApp_Click" Background="#633B55" Margin="0,0,8,8"/></WrapPanel>
+       <TextBlock Text="NEXUS найдёт приложения из меню Пуск и добавит их в список. Запуск выполняется на этом ПК; в удалённый доступ попадают только выбранные тобой программы." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,16"/>
+       <WrapPanel><Button Content="✦  Найти приложения автоматически" Click="AutoDetectRemoteApps_Click" Background="#7453C6" Margin="0,0,8,8"/><Button Content="＋  Добавить EXE вручную" Click="AddRemoteApp_Click" Margin="0,0,8,8"/><Button Content="Изменить" Click="EditRemoteApp_Click" Margin="0,0,8,8"/><Button Content="Удалить" Click="DeleteRemoteApp_Click" Background="#633B55" Margin="0,0,8,8"/></WrapPanel>
        <ListBox x:Name="RemoteAppsList" Height="190" Margin="0,8,0,12" DisplayMemberPath="Name"/>
        <TextBlock Text="Быстрое добавление: Discord · Roblox · MAX · Telegram · VPN Happ" Foreground="#B9ACD0" FontSize="11" TextWrapping="Wrap"/>
       </StackPanel>
