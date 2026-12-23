@@ -7,7 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 using System.Windows.Media;
-using System.Windows.Shapes;
+using Ellipse = System.Windows.Shapes.Ellipse;
 
 namespace NexusDesktop;
 
@@ -549,8 +549,8 @@ public partial class MainWindow : Window
     }
     [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
     private static extern void keybd_event(byte virtualKey, byte scanCode, uint flags, UIntPtr extraInfo);
-    private const uint KeyUp = 0x0002;
-    private static void SendMediaKey(byte key) { keybd_event(key, 0, 0, UIntPtr.Zero); keybd_event(key, 0, KeyUp, UIntPtr.Zero); }
+    private const uint KeyUpFlag = 0x0002;
+    private static void SendMediaKey(byte key) { keybd_event(key, 0, 0, UIntPtr.Zero); keybd_event(key, 0, KeyUpFlag, UIntPtr.Zero); }
     private void SpidePrevious_Click(object sender, RoutedEventArgs e) { SendMediaKey(0xB1); SpideStatus.Text = "Отправлена команда «Предыдущий трек» Windows."; }
     private void SpidePlayPause_Click(object sender, RoutedEventArgs e) { SendMediaKey(0xB3); SpideStatus.Text = "Отправлена команда Play/Pause Windows."; }
     private void SpideNext_Click(object sender, RoutedEventArgs e) { SendMediaKey(0xB0); SpideStatus.Text = "Отправлена команда «Следующий трек» Windows."; }
