@@ -1,6 +1,7 @@
 using Microsoft.Win32;
 using System.Diagnostics;
 using System.IO;
+using System.Media;
 using System.Management;
 using System.Net.NetworkInformation;
 using System.Windows;
@@ -30,6 +31,7 @@ public partial class MainWindow : Window
     private List<ProcessInfo> _processes = new();
     private readonly Dictionary<string, string> _startupLaunchTargets = new(StringComparer.OrdinalIgnoreCase);
     private RemoteControlServer? _remote;
+    private VoiceAssistantService? _voiceAssistant;
 
     public MainWindow()
     {
@@ -58,7 +60,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) { RemoteStatus.Text = "Удалённый пульт не запущен: " + ex.Message; }
     }
-    protected override void OnClosed(EventArgs e) { _remote?.Dispose(); _effectsTimer.Stop(); base.OnClosed(e); }
+    protected override void OnClosed(EventArgs e) { _voiceAssistant?.Dispose(); _remote?.Dispose(); _effectsTimer.Stop(); base.OnClosed(e); }
     private void Refresh_Click(object sender, RoutedEventArgs e) { RefreshSystem(); StatusText.Text = "Данные обновлены"; }
     private void RefreshSystem()
     {
@@ -101,7 +103,7 @@ public partial class MainWindow : Window
 
     private void ShowPage(string title, string subtitle, StackPanel page)
     {
-        OverviewPage.Visibility = MonitorPage.Visibility = MaintenancePage.Visibility = StartupPage.Visibility = ProcessesPage.Visibility = NotesPage.Visibility = MusicPage.Visibility = RemotePage.Visibility = SettingsPage.Visibility = Visibility.Collapsed;
+        OverviewPage.Visibility = MonitorPage.Visibility = MaintenancePage.Visibility = StartupPage.Visibility = ProcessesPage.Visibility = NotesPage.Visibility = MusicPage.Visibility = RemotePage.Visibility = VoicePage.Visibility = SettingsPage.Visibility = Visibility.Collapsed;
         page.Opacity = 0;
         page.Visibility = Visibility.Visible;
         PageTitle.Text = title;
@@ -112,8 +114,8 @@ public partial class MainWindow : Window
                      page == StartupPage ? NavStartupButton :
                      page == ProcessesPage ? NavProcessesButton :
                      page == NotesPage ? NavNotesButton :
-                     page == MusicPage ? NavMusicButton : page == SettingsPage ? NavSettingsButton : NavRemoteButton;
-        foreach (var button in new[] { NavOverviewButton, NavMonitorButton, NavMaintenanceButton, NavStartupButton, NavProcessesButton, NavNotesButton, NavMusicButton, NavRemoteButton, NavSettingsButton })
+                     page == MusicPage ? NavMusicButton : page == VoicePage ? NavVoiceButton : page == SettingsPage ? NavSettingsButton : NavRemoteButton;
+        foreach (var button in new[] { NavOverviewButton, NavMonitorButton, NavMaintenanceButton, NavStartupButton, NavProcessesButton, NavNotesButton, NavMusicButton, NavRemoteButton, NavVoiceButton, NavSettingsButton })
         {
             button.Background = button == active ? new SolidColorBrush(Color.FromRgb(58, 43, 82)) : Brushes.Transparent;
             button.Foreground = button == active ? Brushes.White : new SolidColorBrush(Color.FromRgb(205, 197, 220));
@@ -128,8 +130,160 @@ public partial class MainWindow : Window
     private void NavNotes(object s, RoutedEventArgs e) => ShowPage("Заметки и задачи", "Твои записи хранятся локально.", NotesPage);
     private void NavMusic(object s, RoutedEventArgs e) => ShowPage("Spide", "Поиск и управление установленным приложением Spide.", MusicPage);
     private void NavSettings(object s, RoutedEventArgs e) => ShowPage("Оформление", "Цвета и анимированные эффекты интерфейса.", SettingsPage);
+    private void NavVoice(object s, RoutedEventArgs e) => ShowPage("Голосовой помощник", "Локальное распознавание русской речи без облачных сервисов.", VoicePage);
     private void NavRemote(object s, RoutedEventArgs e) { ShowPage("Панель администратора", "Настрой приложения и подключи телефон через QR-код.", RemotePage); LoadRemoteApps(); }
 
+
+    private async void VoiceStart_Click(object sender, RoutedEventArgs e)
+    {
+        VoiceStartButton.IsEnabled = false;
+        VoiceProgressBar.Visibility = Visibility.Visible;
+        VoiceProgressBar.Value = 0;
+        VoiceProgressText.Text = "Проверка русской модели…";
+        try
+        {
+            if (!VoiceAssistantService.IsModelInstalled)
+            {
+                VoiceStatus.Text = "Загружаю русскую модель распознавания. Это нужно сделать только один раз.";
+                var progress = new Progress<int>(value =>
+                {
+                    VoiceProgressBar.Value = value;
+                    VoiceProgressText.Text = $"Загрузка модели: {value}%";
+                });
+                await VoiceAssistantService.EnsureModelAsync(progress);
+            }
+
+            _voiceAssistant?.Dispose();
+            _voiceAssistant = new VoiceAssistantService();
+            _voiceAssistant.StatusChanged += message => Dispatcher.BeginInvoke(() => VoiceStatus.Text = message);
+            _voiceAssistant.TranscriptReceived += phrase => Dispatcher.BeginInvoke(() => VoiceTranscript.Text = phrase);
+            _voiceAssistant.WakeWordDetected += () => Dispatcher.BeginInvoke(() =>
+            {
+                SystemSounds.Asterisk.Play();
+                VoiceStatus.Text = "Джарвис активирован. Говори команду.";
+            });
+            _voiceAssistant.CommandReceived += command => Dispatcher.BeginInvoke(() => ExecuteVoiceCommand(command));
+            _voiceAssistant.Start();
+            VoiceStopButton.IsEnabled = true;
+            VoiceStatus.Text = "Слушаю. Скажи «Джарвис».";
+            VoiceProgressText.Text = "Русская модель установлена локально.";
+        }
+        catch (Exception ex)
+        {
+            _voiceAssistant?.Dispose();
+            _voiceAssistant = null;
+            VoiceStatus.Text = "Не удалось включить голосовой режим: " + ex.Message;
+            VoiceStartButton.IsEnabled = true;
+            VoiceStopButton.IsEnabled = false;
+        }
+        finally
+        {
+            VoiceProgressBar.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void VoiceStop_Click(object sender, RoutedEventArgs e)
+    {
+        _voiceAssistant?.Stop();
+        VoiceStartButton.IsEnabled = true;
+        VoiceStopButton.IsEnabled = false;
+        VoiceStatus.Text = "Голосовой режим выключен. Микрофон не используется.";
+    }
+
+    private void ExecuteVoiceCommand(string command)
+    {
+        string requested = command.Trim().Trim('.', ',', '!', '?', ':', ';');
+        string normalized = NormalizeVoiceName(requested);
+        string appQuery = requested;
+        foreach (string prefix in new[] { "запусти ", "открой ", "включи ", "стартуй ", "запуск " })
+        {
+            if (requested.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                appQuery = requested[prefix.Length..].Trim();
+                break;
+            }
+        }
+
+        string appName = NormalizeVoiceName(appQuery);
+        if (appName.Contains("диспетчер задач") || appName == "taskmanager")
+        {
+            Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true });
+            VoiceStatus.Text = "Открываю Диспетчер задач.";
+            return;
+        }
+        if (appName is "проводник" or "explorer" or "файлы")
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true });
+            VoiceStatus.Text = "Открываю Проводник.";
+            return;
+        }
+
+        string? target = FindVoiceLaunchTarget(appQuery);
+        if (target == null)
+        {
+            VoiceStatus.Text = $"Не нашёл «{appQuery}». Добавь ярлык приложения в меню Пуск или в Панель администратора NEXUS.";
+            return;
+        }
+
+        try
+        {
+            LaunchWindowsTarget(target);
+            VoiceStatus.Text = $"Команда выполнена: запускаю «{appQuery}».";
+        }
+        catch (Exception ex)
+        {
+            VoiceStatus.Text = $"Не удалось запустить «{appQuery}»: {ex.Message}";
+        }
+    }
+
+    private string? FindVoiceLaunchTarget(string query)
+    {
+        string wanted = NormalizeVoiceName(query);
+        if (wanted.Length == 0) return null;
+
+        var remote = GetRemoteApps()
+            .Select(app => new { app.Path, Name = NormalizeVoiceName(app.Name) })
+            .FirstOrDefault(app => app.Name == wanted || app.Name.Contains(wanted) || wanted.Contains(app.Name));
+        if (remote != null && (File.Exists(remote.Path) || remote.Path.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase)))
+            return remote.Path;
+
+        var folders = new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.StartMenu),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory)
+        }.Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase);
+
+        var matches = new List<(string Path, int Score)>();
+        foreach (string folder in folders)
+        {
+            try
+            {
+                foreach (string path in Directory.EnumerateFiles(folder, "*.lnk", SearchOption.AllDirectories))
+                {
+                    string name = NormalizeVoiceName(Path.GetFileNameWithoutExtension(path));
+                    if (name.Length == 0) continue;
+                    if (name == wanted) matches.Add((path, 100));
+                    else if (name.Contains(wanted)) matches.Add((path, 80));
+                    else if (wanted.Contains(name) && name.Length >= 4) matches.Add((path, 60));
+                }
+            }
+            catch { }
+        }
+        return matches.OrderByDescending(match => match.Score).Select(match => match.Path).FirstOrDefault();
+    }
+
+    private static string NormalizeVoiceName(string value)
+    {
+        string text = value.ToLowerInvariant()
+            .Replace("роблокс", "roblox")
+            .Replace("дискорд", "discord")
+            .Replace("телеграм", "telegram")
+            .Replace("макс", "max")
+            .Replace("спайди", "spide");
+        return new string(text.Where(char.IsLetterOrDigit).ToArray());
+    }
 
     private List<RemoteApp> GetRemoteApps()
     {
