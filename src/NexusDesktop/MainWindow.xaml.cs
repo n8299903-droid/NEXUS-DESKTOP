@@ -319,7 +319,9 @@ public partial class MainWindow : Window
             if (target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(target))
             {
                 // Explorer reliably delegates Start Menu and packaged-app shortcuts to the Windows shell.
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\\"{target}\\"") { UseShellExecute = true });
+                var explorerStart = new ProcessStartInfo("explorer.exe") { UseShellExecute = true };
+                explorerStart.ArgumentList.Add(target);
+                Process.Start(explorerStart);
             }
             else if (File.Exists(target) && target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             {
