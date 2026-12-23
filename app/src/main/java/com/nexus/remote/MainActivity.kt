@@ -121,6 +121,7 @@ class MainActivity : Activity() {
             try {
                 val response = request("/status", null, token)
                 val pc = response.optString("computer", "ПК")
+                prefs.edit().putString("baseUrl", baseUrl).apply()
                 runOnUiThread { showConnected(pc) }
             } catch (e: Exception) {
                 runOnUiThread {
