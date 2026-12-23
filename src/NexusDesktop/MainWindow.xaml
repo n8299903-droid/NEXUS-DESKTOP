@@ -1,5 +1,5 @@
 <Window x:Class="NexusDesktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="NEXUS DESKTOP" Height="820" Width="1380" MinHeight="700" MinWidth="1120" WindowStartupLocation="CenterScreen" Background="#090812" Foreground="#F7F4FF" FontFamily="Segoe UI" Loaded="Window_Loaded">
- <Grid>
+ <Grid x:Name="RootLayout">
   <Grid.ColumnDefinitions><ColumnDefinition Width="238"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
   <Border x:Name="AmbientBackground" Grid.ColumnSpan="2" IsHitTestVisible="False" Opacity="0.13">
    <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#6C4AC8" Offset="0"/><GradientStop Color="#172D62" Offset="0.48"/><GradientStop Color="#351A57" Offset="1"/><LinearGradientBrush.RelativeTransform><TranslateTransform x:Name="AmbientShift"/></LinearGradientBrush.RelativeTransform></LinearGradientBrush></Border.Background>
@@ -82,7 +82,12 @@
 <StackPanel x:Name="SettingsPage" Visibility="Collapsed"><Border Background="#171426" CornerRadius="18" Padding="22"><StackPanel>
 <TextBlock Text="ВНЕШНИЙ ВИД" Foreground="#B69AFF" FontSize="10" FontWeight="Bold"/><TextBlock Text="Настрой атмосферу NEXUS" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5"/><TextBlock Text="Меняй оттенки фона и добавляй анимированные эффекты. Выбор сохраняется на этом компьютере." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,18"/>
 <TextBlock Text="ЦВЕТОВАЯ ТЕМА" Foreground="#C5A8FF" FontWeight="SemiBold" Margin="0,0,0,7"/><ComboBox x:Name="ThemeCombo" SelectedIndex="0" Margin="0,0,0,18" Padding="9"><ComboBoxItem Content="Аметист"/><ComboBoxItem Content="Океан"/><ComboBoxItem Content="Изумруд"/><ComboBoxItem Content="Закат"/></ComboBox>
-<TextBlock Text="АНИМАЦИЯ" Foreground="#C5A8FF" FontWeight="SemiBold" Margin="0,0,0,7"/><ComboBox x:Name="EffectCombo" SelectedIndex="1" Margin="0,0,0,18" Padding="9"><ComboBoxItem Content="Только переливающийся фон"/><ComboBoxItem Content="Снег"/><ComboBoxItem Content="Дождь"/><ComboBoxItem Content="Падающие листья"/><ComboBoxItem Content="Без частиц"/></ComboBox>
+<TextBlock Text="АНИМИРОВАННЫЕ ЭФФЕКТЫ · НАЖМИ НА ПРЕВЬЮ" Foreground="#C5A8FF" FontWeight="SemiBold" Margin="0,0,0,7"/>
+<UniformGrid x:Name="EffectPreviewGrid" Columns="4" Margin="0,0,0,16"/>
+<ComboBox x:Name="EffectCombo" SelectedIndex="1" Visibility="Collapsed"><ComboBoxItem Content="Только фон"/><ComboBoxItem Content="Снег"/><ComboBoxItem Content="Дождь"/><ComboBoxItem Content="Листья"/><ComboBoxItem Content="Без частиц"/></ComboBox>
+<TextBlock Text="ОБОИ РАБОЧЕГО ПРОСТРАНСТВА" Foreground="#C5A8FF" FontWeight="SemiBold" Margin="0,0,0,7"/>
+<WrapPanel Margin="0,0,0,7"><Button Content="Выбрать обои…" Click="ChooseWallpaper_Click" Margin="0,0,8,8"/><Button Content="Убрать обои" Click="ClearWallpaper_Click" Margin="0,0,8,8"/></WrapPanel>
+<TextBlock x:Name="WallpaperStatus" Text="Для 4K рекомендуются изображения 3840×2160 или выше." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,16"/>
 <Button Content="Применить и сохранить" Click="SaveAppearance_Click" HorizontalAlignment="Left" Background="#7453C6"/><TextBlock x:Name="AppearanceStatus" Text="Настройки применяются только к интерфейсу NEXUS." Foreground="#928AA2" Margin="0,12,0,0" TextWrapping="Wrap"/>
 </StackPanel></Border></StackPanel>
    </Grid></ScrollViewer>
