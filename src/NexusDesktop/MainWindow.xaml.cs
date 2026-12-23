@@ -349,8 +349,8 @@ public partial class MainWindow : Window
             .Replace("спайди", "spide")
             .Replace("джарвис", "")
             .Replace("jarvis", "");
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"(?<![\\p{L}])стим(а|у|е|ом)?(?![\\p{L}])", "steam");
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"(?<![\\p{L}])роблокс(а|у|ом)?(?![\\p{L}])", "roblox");
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"(?<![\p{L}])стим(а|у|е|ом)?(?![\p{L}])", "steam");
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"(?<![\p{L}])роблокс(а|у|ом)?(?![\p{L}])", "roblox");
         return new string(text.Where(char.IsLetterOrDigit).ToArray());
     }
 
