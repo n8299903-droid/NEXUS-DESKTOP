@@ -1855,7 +1855,7 @@ public partial class MainWindow : Window
         string fullPath = Path.GetFullPath(path);
         try
         {
-            using var desktop = Registry.CurrentUser.CreateSubKey(@"Control Panel\\Desktop");
+            using var desktop = Registry.CurrentUser.CreateSubKey(@"Control Panel\Desktop");
             desktop?.SetValue("Wallpaper", fullPath, RegistryValueKind.String);
             desktop?.SetValue("WallpaperStyle", "10", RegistryValueKind.String);
             desktop?.SetValue("TileWallpaper", "0", RegistryValueKind.String);
@@ -1867,7 +1867,7 @@ public partial class MainWindow : Window
 
         try
         {
-            using var desktop = Registry.CurrentUser.OpenSubKey(@"Control Panel\\Desktop");
+            using var desktop = Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop");
             string? configured = desktop?.GetValue("Wallpaper") as string;
             return string.Equals(configured, fullPath, StringComparison.OrdinalIgnoreCase);
         }
