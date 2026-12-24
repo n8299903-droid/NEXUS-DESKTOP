@@ -64,19 +64,39 @@ public partial class MainWindow : Window
         RefreshSystem();
         LoadRemoteApps();
         DisableAutoStart();
+
+        InitializeParticles();
+        BuildEffectPreviews();
         LoadAppearance();
 
         try
         {
-            _remote = new RemoteControlServer(_remoteAppsFile, Path.Combine(_dataDir, "remote-token.dpapi"), message => Dispatcher.Invoke(() => RemoteStatus.Text = message));
-            _remote.Start();
-            RemoteAddress.Text = "http://" + _remote.LocalAddress + ":" + RemoteControlServer.Port;
+            _remote = new RemoteControlServer(_remoteAppsFile,
+                Path.Combine(_dataDir, "remote-token.dpapi"),
+                message => Dispatcher.Invoke(() => RemoteStatus.Text = message));
+
+            // PIN всегда показывается, даже если сеть/порт требуют внимания.
             RemotePin.Text = _remote.PairingCode;
-            RemoteStatus.Text = _remote.LocalAddress == "IP не найден"
-                ? "Пульт запущен, но не найден адрес локальной сети. Подключи ПК и телефон к одной сети."
-                : "Пульт запущен. Подключи телефон к той же Wi-Fi сети.";
+            _remote.Start();
+
+            string ip = _remote.LocalAddress;
+            RemoteAddress.Text = ip == "IP не найден"
+                ? "IP не найден — подключи ПК к Wi-Fi/Ethernet"
+                : "http://" + ip + ":" + _remote.Port;
+
+            if (ip != "IP не найден")
+                ShowQr_Click(this, new RoutedEventArgs());
+
+            RemoteStatus.Text = ip == "IP не найден"
+                ? "Сервер запущен на порту " + _remote.Port + ", но IP не найден. Проверь подключение ПК к локальной сети."
+                : "Пульт готов. QR уже создан. Подключи телефон к той же Wi-Fi сети.";
         }
-        catch (Exception ex) { RemoteStatus.Text = "Пульт не запущен: " + ex.Message; }
+        catch (Exception ex)
+        {
+            if (_remote != null) RemotePin.Text = _remote.PairingCode;
+            RemoteAddress.Text = "Адрес пока не определён";
+            RemoteStatus.Text = "Не удалось запустить сервер: " + ex.Message;
+        }
 
         LoadAvailableVoices();
         await StartVoiceAssistantAsync();
@@ -266,10 +286,11 @@ public partial class MainWindow : Window
     {
         string requested = command.Trim().Trim('.', ',', '!', '?', ':', ';');
         requested = System.Text.RegularExpressions.Regex.Replace(requested,
-            @"^(jarvis|джарвис|джарвес|жарвис)[\s,.:;!-]*", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
+            @"^(jarvis|джарвис|джарвес|жарвис|джарвиз|жарвиз)[\s,.:;!-]*", "",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
 
         string appQuery = requested;
-        foreach (string prefix in new[] { "запусти ", "открой ", "включи ", "стартуй ", "запуск ", "open ", "launch ", "start ", "run " })
+        foreach (string prefix in new[] { "запусти приложение ", "открой приложение ", "запусти ", "открой ", "включи ", "стартуй ", "запуск ", "open app ", "open ", "launch ", "start ", "run " })
         {
             if (requested.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             {
@@ -279,6 +300,15 @@ public partial class MainWindow : Window
         }
 
         string appName = NormalizeVoiceName(appQuery);
+        if (appName is "nexus" or "nexusdesktop")
+        {
+            Show();
+            WindowState = WindowState.Normal;
+            Activate();
+            VoiceStatus.Text = "Окно NEXUS DESKTOP открыто.";
+            SpeakVoiceResponse("Окно NEXUS DESKTOP открыто.", "");
+            return;
+        }
         if (appName.Contains("диспетчерзадач") || appName == "taskmanager")
         {
             try { Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); }
@@ -383,6 +413,9 @@ public partial class MainWindow : Window
         string wanted = NormalizeVoiceName(query);
         if (wanted.Length == 0) return null;
 
+        if (wanted is "nexus" or "nexusdesktop")
+            return Environment.ProcessPath is string ownPath && File.Exists(ownPath) ? ownPath : null;
+
         if (wanted == "steam")
         {
             string[] steamPaths =
@@ -394,10 +427,18 @@ public partial class MainWindow : Window
             if (steamExe != null) return steamExe;
         }
 
+        if (wanted == "spide" && !string.IsNullOrWhiteSpace(_spideTarget) &&
+            (File.Exists(_spideTarget) || _spideTarget.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)))
+            return _spideTarget;
+
         var remoteApps = GetRemoteApps();
         var remoteExact = remoteApps.FirstOrDefault(app => NormalizeVoiceName(app.Name) == wanted);
         if (remoteExact != null && (File.Exists(remoteExact.Path) || remoteExact.Path.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase)))
             return remoteExact.Path;
+
+        // UWP / Microsoft Store apps (including Roblox and MAX) don't always have an EXE shortcut.
+        string? startAppTarget = FindStartAppTarget(wanted);
+        if (startAppTarget != null) return startAppTarget;
 
         var folders = new[]
         {
@@ -426,18 +467,80 @@ public partial class MainWindow : Window
         return matches.OrderByDescending(match => match.Score).Select(match => match.Path).FirstOrDefault();
     }
 
+    private static string? FindStartAppTarget(string wanted)
+    {
+        try
+        {
+            var start = new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            start.ArgumentList.Add("-NoProfile");
+            start.ArgumentList.Add("-NonInteractive");
+            start.ArgumentList.Add("-Command");
+            start.ArgumentList.Add("Get-StartApps | ConvertTo-Json -Compress");
+
+            using var process = Process.Start(start);
+            if (process == null) return null;
+            if (!process.WaitForExit(4500))
+            {
+                try { process.Kill(true); } catch { }
+                return null;
+            }
+
+            string json = process.StandardOutput.ReadToEnd();
+            if (string.IsNullOrWhiteSpace(json)) return null;
+
+            using var document = System.Text.Json.JsonDocument.Parse(json);
+            var items = document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Array
+                ? document.RootElement.EnumerateArray().ToArray()
+                : new[] { document.RootElement };
+
+            var match = items
+                .Select(item => new
+                {
+                    Name = item.TryGetProperty("Name", out var name) ? name.GetString() ?? "" : "",
+                    AppId = item.TryGetProperty("AppID", out var id) ? id.GetString() ?? "" : ""
+                })
+                .Where(item => !string.IsNullOrWhiteSpace(item.Name) && !string.IsNullOrWhiteSpace(item.AppId))
+                .Select(item => new { item.AppId, Score = NormalizeVoiceName(item.Name) == wanted ? 100 :
+                    NormalizeVoiceName(item.Name).StartsWith(wanted, StringComparison.Ordinal) ? 80 :
+                    wanted.StartsWith(NormalizeVoiceName(item.Name), StringComparison.Ordinal) ? 60 : 0 })
+                .Where(item => item.Score > 0)
+                .OrderByDescending(item => item.Score)
+                .FirstOrDefault();
+
+            return match == null ? null : "shell:AppsFolder\\" + match.AppId;
+        }
+        catch { return null; }
+    }
+
     private static string NormalizeVoiceName(string value)
     {
         string text = value.ToLowerInvariant()
+            .Replace("открой приложение", "")
+            .Replace("запусти приложение", "")
             .Replace("с тим", "steam")
             .Replace("дискорд", "discord")
             .Replace("телеграм", "telegram")
             .Replace("макс", "max")
             .Replace("спайди", "spide")
+            .Replace("спай", "spide")
+            .Replace("spy", "spide")
+            .Replace("нексус десктоп", "nexusdesktop")
+            .Replace("nexus desktop", "nexusdesktop")
             .Replace("джарвис", "")
+            .Replace("джарвес", "")
+            .Replace("жарвис", "")
             .Replace("jarvis", "");
         text = System.Text.RegularExpressions.Regex.Replace(text, @"(?<![\p{L}])стим(а|у|е|ом)?(?![\p{L}])", "steam");
         text = System.Text.RegularExpressions.Regex.Replace(text, @"(?<![\p{L}])роблокс(а|у|ом)?(?![\p{L}])", "roblox");
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"(?<![\p{L}])макс(а|у|ом)?(?![\p{L}])", "max");
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"(?<![\p{L}])джарвиз(?![\p{L}])", "");
         return new string(text.Where(char.IsLetterOrDigit).ToArray());
     }
 
@@ -546,8 +649,32 @@ public partial class MainWindow : Window
     }
     private void RevokeRemotePairing_Click(object sender, RoutedEventArgs e)
     {
-        if (MessageBox.Show(this, "Отозвать постоянную привязку телефона? После этого потребуется перезапустить NEXUS и подключить телефон заново.", "NEXUS REMOTE", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-        _remote?.RevokePairing();
+        if (_remote == null) return;
+        if (MessageBox.Show(this, "Удалить старую привязку и выпустить новый одноразовый PIN?", "NEXUS REMOTE",
+            MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+
+        _remote.RevokePairing();
+        RemotePin.Text = _remote.PairingCode;
+        RemoteAddress.Text = _remote.LocalAddress == "IP не найден"
+            ? "IP не найден — проверь Wi-Fi/Ethernet"
+            : "http://" + _remote.LocalAddress + ":" + _remote.Port;
+        RemoteQrImage.Visibility = Visibility.Collapsed;
+        if (_remote.LocalAddress != "IP не найден")
+            ShowQr_Click(this, new RoutedEventArgs());
+    }
+
+    private void CopyRemotePin_Click(object sender, RoutedEventArgs e)
+    {
+        if (_remote == null) return;
+        Clipboard.SetText(_remote.PairingCode);
+        RemoteStatus.Text = "Одноразовый PIN скопирован.";
+    }
+
+    private void CopyRemoteAddress_Click(object sender, RoutedEventArgs e)
+    {
+        if (_remote == null || _remote.LocalAddress == "IP не найден") return;
+        Clipboard.SetText("http://" + _remote.LocalAddress + ":" + _remote.Port);
+        RemoteStatus.Text = "Адрес подключения скопирован.";
     }
 
     private void EnsureDesktopShortcut()
@@ -580,7 +707,7 @@ public partial class MainWindow : Window
                 RemoteStatus.Text = "Не найден IP-адрес локальной сети. Подключи ПК к Wi-Fi или Ethernet и повтори.";
                 return;
             }
-            string url = "http://" + _remote.LocalAddress + ":" + RemoteControlServer.Port;
+            string url = "http://" + _remote.LocalAddress + ":" + _remote.Port;
             string payload = System.Text.Json.JsonSerializer.Serialize(new { type = "nexus-remote", version = 1, url });
             using var generator = new QRCoder.QRCodeGenerator();
             using var data = generator.CreateQrCode(payload, QRCoder.QRCodeGenerator.ECCLevel.Q);
@@ -1120,8 +1247,8 @@ public partial class MainWindow : Window
 
     private void WallpaperCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (_wallpaperPath.StartsWith("motion:", StringComparison.OrdinalIgnoreCase))
-            BuildAnimatedWallpaper(_wallpaperPath["motion:".Length..]);
+        if (!string.IsNullOrWhiteSpace(_activeAnimatedScene))
+            BuildAnimatedWallpaper(_activeAnimatedScene);
     }
 
     private async void NetworkDiagnostics_Click(object sender, RoutedEventArgs e)
