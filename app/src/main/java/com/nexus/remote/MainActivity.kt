@@ -104,7 +104,12 @@ class MainActivity : AppCompatActivity() {
             text = "Подключи телефон к NEXUS DESKTOP в той же Wi-Fi сети."
             textSize = 15f
             setTextColor(Color.LTGRAY)
-            setPadding(8, 12, 8, 20)
+            setPadding(14, 14, 14, 18)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(28, 23, 43))
+                cornerRadius = 18f
+                setStroke(1, Color.rgb(62, 49, 88))
+            }
         }
         root.addView(toolbar)
         root.addView(status)
@@ -160,8 +165,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun actionButton(label: String, click: () -> Unit) = Button(this).apply {
         text = label; isAllCaps = false; textSize = 15f
-        setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(104, 72, 174))
-        setPadding(8, 12, 8, 12); setOnClickListener { click() }
+        setTextColor(Color.WHITE)
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.rgb(104, 72, 174))
+            cornerRadius = 18f
+            setStroke(1, Color.rgb(132, 105, 198))
+        }
+        elevation = 3f
+        setPadding(18, 14, 18, 14)
+        setOnClickListener { click() }
         val p = LinearLayout.LayoutParams(-1, -2); p.setMargins(0, 8, 0, 8); layoutParams = p
     }
 
