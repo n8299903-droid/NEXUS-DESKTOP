@@ -55,13 +55,13 @@
      <Button x:Name="NavOverviewButton" Content="◈   Обзор" HorizontalContentAlignment="Left" Background="#302447" Click="NavOverview" Margin="0,2"/>
      <Button x:Name="NavMonitorButton" Content="▦   Мониторинг" HorizontalContentAlignment="Left" Background="Transparent" Click="NavMonitor" Margin="0,2"/>
      <Button x:Name="NavMaintenanceButton" Content="⚙   Обслуживание" HorizontalContentAlignment="Left" Background="Transparent" Click="NavMaintenance" Margin="0,2"/>
-     <Button x:Name="NavStartupButton" Content="◉   Автозагрузка" HorizontalContentAlignment="Left" Background="Transparent" Click="NavStartup" Margin="0,2"/>
-     <Button x:Name="NavProcessesButton" Content="▤   Процессы" HorizontalContentAlignment="Left" Background="Transparent" Click="NavProcesses" Margin="0,2"/>
-     <Button x:Name="NavNotesButton" Content="✎   Заметки и задачи" HorizontalContentAlignment="Left" Background="Transparent" Click="NavNotes" Margin="0,2"/>
+     <Button x:Name="NavStartupButton" Content="◉   Автозагрузка" Visibility="Collapsed" HorizontalContentAlignment="Left" Background="Transparent" Click="NavStartup" Margin="0,2"/>
+     <Button x:Name="NavProcessesButton" Content="▤   Процессы" Visibility="Collapsed" HorizontalContentAlignment="Left" Background="Transparent" Click="NavProcesses" Margin="0,2"/>
+     <Button x:Name="NavNotesButton" Content="✎   Заметки и задачи" Visibility="Collapsed" HorizontalContentAlignment="Left" Background="Transparent" Click="NavNotes" Margin="0,2"/>
      <Button x:Name="NavMusicButton" Content="♫   Музыка" HorizontalContentAlignment="Left" Background="Transparent" Click="NavMusic" Margin="0,2"/>
      <Button x:Name="NavRemoteButton" Content="⌁   Панель администратора" HorizontalContentAlignment="Left" Background="Transparent" Click="NavRemote" Margin="0,2"/>
      <Button x:Name="NavVoiceButton" Content="🎙   Голос" HorizontalContentAlignment="Left" Background="Transparent" Click="NavVoice" Margin="0,2"/>
-     <Button x:Name="NavSettingsButton" Content="✧   Оформление" HorizontalContentAlignment="Left" Background="Transparent" Click="NavSettings" Margin="0,2"/>
+     <Button x:Name="NavSettingsButton" Content="▧   Обои Windows" HorizontalContentAlignment="Left" Background="Transparent" Click="NavSettings" Margin="0,2"/>
     </StackPanel>
     <Border DockPanel.Dock="Bottom" Background="#1B162A" CornerRadius="13" Padding="13" Margin="0,0,0,5"><StackPanel><TextBlock Text="NEXUS STATUS" Foreground="#9C8CB8" FontSize="10" FontWeight="Bold"/><TextBlock x:Name="StatusText" Text="Система готова" Margin="0,7,0,0" FontSize="12"/><TextBlock Text="Локальная работа · Windows 11" Foreground="#777087" FontSize="10" Margin="0,4,0,0"/></StackPanel></Border>
    </DockPanel>
@@ -79,7 +79,7 @@
       <Border Background="#D9171426" CornerRadius="14" Padding="16"><StackPanel><TextBlock Text="ВРЕМЯ РАБОТЫ" Foreground="#9A91AA" FontSize="10"/><TextBlock x:Name="UptimeText" Text="—" FontSize="26" FontWeight="SemiBold" Margin="0,7,0,2"/><TextBlock Text="С момента запуска" Foreground="#827A91" FontSize="10"/></StackPanel></Border>
      </UniformGrid>
      <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="1.15*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-      <Border Background="#D9171426" CornerRadius="15" Padding="18" Margin="0,0,10,0"><StackPanel><TextBlock Text="БЫСТРЫЕ ДЕЙСТВИЯ" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,13"/><UniformGrid Columns="2"><Button Content="Очистка временных файлов" Margin="0,0,7,7" Click="QuickCleanup"/><Button Content="Автозагрузка" Margin="0,0,0,7" Click="NavStartup"/><Button Content="Список процессов" Margin="0,0,7,0" Click="NavProcesses"/><Button Content="Диспетчер задач" Click="OpenTaskManager_Click"/></UniformGrid></StackPanel></Border>
+      <Border Background="#D9171426" CornerRadius="15" Padding="18" Margin="0,0,10,0"><StackPanel><TextBlock Text="БЫСТРЫЕ ДЕЙСТВИЯ" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,13"/><UniformGrid Columns="2"><Button Content="Очистка временных файлов" Margin="0,0,7,7" Click="QuickCleanup"/><Button Content="Обои Windows" Margin="0,0,0,7" Click="NavSettings"/><Button Content="Панель телефона" Margin="0,0,7,0" Click="NavRemote"/><Button Content="Голосовой помощник" Click="NavVoice"/></UniformGrid></StackPanel></Border>
       <Border Grid.Column="1" Background="#D9171426" CornerRadius="15" Padding="18"><StackPanel><TextBlock Text="СОСТОЯНИЕ" FontSize="14" FontWeight="SemiBold"/><TextBlock x:Name="HealthText" Text="Собираем данные системы…" Foreground="#AAA1BC" TextWrapping="Wrap" Margin="0,12,0,0"/><TextBlock Text="NEXUS не меняет системные настройки без твоего подтверждения." Foreground="#777087" FontSize="10" TextWrapping="Wrap" Margin="0,14,0,0"/></StackPanel></Border>
      </Grid>
     </StackPanel>
@@ -126,11 +126,11 @@
       <StackPanel>
        <TextBlock Text="NEXUS VOICE · OFFLINE" Foreground="#B69AFF" FontSize="10" FontWeight="Bold"/>
        <TextBlock Text="Голосовой помощник Джарвис" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5"/>
-       <TextBlock Text="Русская и английская речь распознаются локально на этом компьютере. Голос не отправляется на серверы. При первой установке скачиваются две модели (около 100 МБ суммарно)." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,18"/>
+       <TextBlock Text="Распознавание работает только на русском языке и обрабатывается локально. При первом запуске скачивается одна русская модель. Английская модель отключена, чтобы не путать русские команды." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,18"/>
        <Border Background="#211B32" BorderBrush="#4B3A67" BorderThickness="1" CornerRadius="14" Padding="16" Margin="0,0,0,14">
         <StackPanel>
          <TextBlock Text="КЛЮЧЕВОЕ СЛОВО" Foreground="#C5A8FF" FontSize="10" FontWeight="Bold"/>
-         <TextBlock Text="«Джарвис» или «Jarvis»" FontSize="25" FontWeight="SemiBold" Margin="0,5,0,4"/>
+         <TextBlock Text="«Джарвис»" FontSize="25" FontWeight="SemiBold" Margin="0,5,0,4"/>
          <TextBlock Text="Скажи «Джарвис» или «Jarvis», затем команду по-русски или по-английски: «Открой Steam» / “Open Steam”. Джарвис будет отвечать голосом, если в Windows установлен голосовой движок." Foreground="#928AA2" TextWrapping="Wrap"/>
         </StackPanel>
        </Border>
@@ -145,7 +145,7 @@
         <Button Content="Проверить" Click="VoiceTest_Click" DockPanel.Dock="Right" Margin="8,0,0,0"/>
         <ComboBox x:Name="VoiceVoiceCombo" MinWidth="250" ToolTip="Выбери установленный голос Windows"/>
        </DockPanel>
-       <TextBlock Text="Доступны только голоса, установленные в Windows. Для более естественного нейроголоса потребуется отдельный TTS-сервис." Foreground="#928AA2" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,12"/>
+       <TextBlock Text="Сейчас используется установленный в Windows русский голос SAPI. Это ещё не нейроголос; для естественного голоса понадобится отдельная модель озвучки." Foreground="#928AA2" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,12"/>
        <TextBlock Text="СОСТОЯНИЕ" Foreground="#C5A8FF" FontWeight="SemiBold" FontSize="10"/>
        <TextBlock x:Name="VoiceStatus" Text="Голосовой режим выключен. Микрофон не используется." Foreground="#D8D0E8" TextWrapping="Wrap" Margin="0,6,0,16"/>
        <TextBlock Text="ПОСЛЕДНЯЯ ФРАЗА" Foreground="#C5A8FF" FontWeight="SemiBold" FontSize="10"/>
@@ -153,28 +153,34 @@
       </StackPanel>
      </Border>
     </StackPanel>
-    <StackPanel x:Name="SettingsPage" Visibility="Collapsed"><Border Background="#D9171426" CornerRadius="18" Padding="22"><StackPanel>
-<TextBlock Text="ВНЕШНИЙ ВИД" Foreground="#B69AFF" FontSize="10" FontWeight="Bold"/><TextBlock Text="Настрой атмосферу NEXUS" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5"/><TextBlock Text="Меняй оттенки фона и добавляй анимированные эффекты. Выбор сохраняется на этом компьютере." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,18"/>
-<TextBlock Text="ЦВЕТОВАЯ ТЕМА" Foreground="#C5A8FF" FontWeight="SemiBold" Margin="0,0,0,7"/><ComboBox x:Name="ThemeCombo" SelectedIndex="0" Margin="0,0,0,18" Padding="9"><ComboBoxItem Content="Аметист"/><ComboBoxItem Content="Океан"/><ComboBoxItem Content="Изумруд"/><ComboBoxItem Content="Закат"/></ComboBox>
-<TextBlock Text="АНИМИРОВАННЫЕ ЭФФЕКТЫ · НАЖМИ НА ПРЕВЬЮ" Foreground="#C5A8FF" FontWeight="SemiBold" Margin="0,0,0,7"/>
-<UniformGrid x:Name="EffectPreviewGrid" Columns="4" Margin="0,0,0,16"/>
-<ComboBox x:Name="EffectCombo" SelectedIndex="1" Visibility="Collapsed"><ComboBoxItem Content="Только фон"/><ComboBoxItem Content="Снег"/><ComboBoxItem Content="Дождь"/><ComboBoxItem Content="Листья"/><ComboBoxItem Content="Без частиц"/></ComboBox>
-<TextBlock Text="ОБОИ РАБОЧЕГО ПРОСТРАНСТВА" Foreground="#C5A8FF" FontWeight="SemiBold" Margin="0,0,0,7"/>
-<TextBlock Text="АНИМИРОВАННЫЕ ОБОИ · 4K READY" Foreground="#C5A8FF" FontWeight="SemiBold" Margin="0,0,0,7"/><TextBlock Text="10 плавных анимированных сцен для рабочего стола: северное сияние, океан, неон, космос, сакура, жидкое стекло и другие. Сцены масштабируются под разрешение монитора, включая 4K. Для применения на рабочий стол нужен Lively Wallpaper." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,10"/><UniformGrid Columns="5" Rows="2" Margin="0,0,0,10">
-<Button Content="AURORA" Tag="aurora" Click="ApplyPresetWallpaper_Click" Margin="0,0,6,6" Background="#245A69"/>
-<Button Content="OCEAN" Tag="ocean" Click="ApplyPresetWallpaper_Click" Margin="0,0,6,6" Background="#174D70"/>
-<Button Content="NEON CITY" Tag="neon" Click="ApplyPresetWallpaper_Click" Margin="0,0,6,6" Background="#49376E"/>
-<Button Content="DEEP SPACE" Tag="space" Click="ApplyPresetWallpaper_Click" Margin="0,0,6,6" Background="#30265D"/>
-<Button Content="SAKURA" Tag="sakura" Click="ApplyPresetWallpaper_Click" Margin="0,0,0,6" Background="#74415D"/>
-<Button Content="LIQUID GLASS" Tag="liquid" Click="ApplyPresetWallpaper_Click" Margin="0,0,6,0" Background="#344E72"/>
-<Button Content="SUNSET" Tag="sunset" Click="ApplyPresetWallpaper_Click" Margin="0,0,6,0" Background="#80523F"/>
-<Button Content="FOREST" Tag="forest" Click="ApplyPresetWallpaper_Click" Margin="0,0,6,0" Background="#285C49"/>
-<Button Content="DIGITAL RAIN" Tag="matrix" Click="ApplyPresetWallpaper_Click" Margin="0,0,6,0" Background="#15513A"/>
-<Button Content="PRISM FLOW" Tag="prism" Click="ApplyPresetWallpaper_Click" Background="#31566B"/>
-</UniformGrid><WrapPanel Margin="0,0,0,7"><Button Content="Выбрать изображение…" Click="ChooseWallpaper_Click" Margin="0,0,8,8"/><Button Content="Выбрать 4K-видео…" Click="ChooseVideoWallpaper_Click" Background="#49376E" Margin="0,0,8,8"/><Button Content="Установить Lively" Click="OpenLivelyDownload_Click" Margin="0,0,8,8"/><Button Content="Убрать обои" Click="ClearWallpaper_Click" Margin="0,0,8,8"/></WrapPanel><TextBlock x:Name="WallpaperStatus" Text="Выбери анимированный стиль или своё изображение." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,16"/>
-<Button Content="Применить и сохранить" Click="SaveAppearance_Click" HorizontalAlignment="Left" Background="#7453C6"/><TextBlock x:Name="AppearanceStatus" Text="Настройки применяются только к интерфейсу NEXUS." Foreground="#928AA2" Margin="0,12,0,0" TextWrapping="Wrap"/>
-</StackPanel></Border></StackPanel>
-   </Grid></ScrollViewer>
+    <StackPanel x:Name="SettingsPage" Visibility="Collapsed">
+      <Border Background="#D9171426" CornerRadius="18" Padding="24">
+       <StackPanel>
+        <TextBlock Text="ОБОИ WINDOWS" Foreground="#B69AFF" FontSize="10" FontWeight="Bold"/>
+        <TextBlock Text="Поставь свою картинку на рабочий стол" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5"/>
+        <TextBlock Text="Выбери JPG, PNG или BMP с компьютера. NEXUS сразу применит изображение как настоящий фон Windows. Не нужны Lively, браузерные заставки или дополнительные программы." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,18"/>
+        <Border Background="#211B32" BorderBrush="#4B3A67" BorderThickness="1" CornerRadius="14" Padding="18">
+         <StackPanel>
+          <TextBlock Text="ТВОЁ ИЗОБРАЖЕНИЕ" Foreground="#C5A8FF" FontWeight="SemiBold" FontSize="11"/>
+          <TextBlock Text="Никаких встроенных фальшивых превью: меняется именно рабочий стол Windows." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,7,0,14"/>
+          <WrapPanel>
+           <Button Content="Выбрать обои на компьютере…" Click="ChooseWallpaper_Click" Background="#7453C6" Margin="0,0,8,8"/>
+           <Button Content="Открыть настройки фона Windows" Click="OpenWindowsWallpaperSettings_Click" Margin="0,0,8,8"/>
+          </WrapPanel>
+          <TextBlock x:Name="WallpaperStatus" Text="Пока обои не выбраны." Foreground="#D8D0E8" TextWrapping="Wrap" Margin="0,8,0,0"/>
+         </StackPanel>
+        </Border>
+        <TextBlock Text="Важно: NEXUS применяет статичное изображение средствами самой Windows. Видео и анимированные обои без стороннего движка Windows штатно не поддерживает." Foreground="#928AA2" FontSize="11" TextWrapping="Wrap" Margin="0,16,0,0"/>
+       </StackPanel>
+      </Border>
+      <StackPanel Visibility="Collapsed">
+       <ComboBox x:Name="ThemeCombo" SelectedIndex="0"><ComboBoxItem Content="Аметист"/></ComboBox>
+       <UniformGrid x:Name="EffectPreviewGrid"/>
+       <ComboBox x:Name="EffectCombo" SelectedIndex="0"><ComboBoxItem Content="Только фон"/></ComboBox>
+       <TextBlock x:Name="AppearanceStatus"/>
+      </StackPanel>
+     </StackPanel>
+     </Grid></ScrollViewer>
   </Grid>
  </Grid>
 </Window>
