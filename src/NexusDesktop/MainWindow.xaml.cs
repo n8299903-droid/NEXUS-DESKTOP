@@ -1405,7 +1405,6 @@ public partial class MainWindow : Window
     private void OpenWindowsSecurity_Click(object sender, RoutedEventArgs e) => OpenSystemTarget("windowsdefender:", "Безопасность Windows");
     private void OpenWindowsUpdate_Click(object sender, RoutedEventArgs e) => OpenSystemTarget("ms-settings:windowsupdate", "Центр обновления Windows");
     private void OpenStorageSettings_Click(object sender, RoutedEventArgs e) => OpenSystemTarget("ms-settings:storagesense", "Параметры хранилища");
-    private void OpenTaskManager_Click(object sender, RoutedEventArgs e) => OpenSystemTarget("taskmgr.exe", "Диспетчер задач");
     private void OpenDeviceManager_Click(object sender, RoutedEventArgs e) => OpenSystemTarget("devmgmt.msc", "Диспетчер устройств");
 
     private void OpenSystemTarget(string target, string title)
