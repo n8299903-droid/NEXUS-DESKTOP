@@ -24,6 +24,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URI
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
@@ -231,16 +232,19 @@ class MainActivity : AppCompatActivity() {
 
         if (candidate.isBlank()) return null
         val withScheme = if (candidate.contains("://")) candidate else "http://$candidate"
+
         return try {
-            val parsed = Uri.parse(withScheme)
-            if (!parsed.scheme.equals("http", true) || parsed.host.isNullOrBlank()) return null
-            val host = parsed.host ?: return null
+            val parsed = URI(withScheme.trim())
+            if (!parsed.scheme.equals("http", ignoreCase = true)) return null
+
+            val host = parsed.host?.trim()?.takeIf { it.isNotBlank() } ?: return null
             val port = if (parsed.port == -1) 47821 else parsed.port
-            Uri.Builder()
-                .scheme("http")
-                .authority("$host:$port")
-                .build()
-                .toString().trimEnd('/')
+            if (port !in 1..65535) return null
+
+            // QR codes may contain a full endpoint such as /pair. The app always
+            // calls its own /pair and /status endpoints, so store only host:port.
+            val safeHost = if (host.contains(":")) "[$host]" else host
+            "http://$safeHost:$port"
         } catch (_: Exception) {
             null
         }
@@ -290,7 +294,7 @@ class MainActivity : AppCompatActivity() {
                 val info = request("/status", null, token)
                 runOnUiThread { showConnected(info.optString("computer", "ПК")) }
             } catch (e: Exception) {
-                runOnUiThread { status.text = "Не удалось подключиться: ${e.message ?: "проверь Wi-Fi и PIN"}" }
+                runOnUiThread { status.text = "Не удалось подключиться к $baseUrl: ${e.message ?: "проверь адрес, Wi-Fi и PIN"}. ПК и телефон должны быть в одной локальной сети." }
             }
         }
     }
