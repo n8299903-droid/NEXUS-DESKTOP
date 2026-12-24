@@ -237,14 +237,14 @@ public sealed class VoiceAssistantService : IDisposable
     {
         string normalized = text.ToLowerInvariant();
         bool wake = Regex.IsMatch(normalized,
-            @"(?<![\\p{L}])(jarvis|джарвис|джарвес|жарвис|джарвиз|жарвиз)(?![\\p{L}])",
+            @"(?<![\p{L}])(jarvis|джарвис|джарвес|жарвис|джарвиз|жарвиз)(?![\p{L}])",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         bool action = Regex.IsMatch(normalized,
-            @"\\b(открой|открыть|запусти|запустить|включи|open|launch|start)\\b",
+            @"\b(открой|открыть|запусти|запустить|включи|open|launch|start)\b",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         return (wake ? 100 : 0) + (action ? 30 : 0) + (normalized.Contains("роблокс") || normalized.Contains("max") ||
             normalized.Contains("макс") || normalized.Contains("spide") || normalized.Contains("spy") ||
-            normalized.Contains("нexus") ? 10 : 0);
+            normalized.Contains("nexus") ? 10 : 0);
     }
 
     private void ProcessRecognizedText(string text)
