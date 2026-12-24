@@ -34,6 +34,8 @@ public partial class MainWindow : Window
     private RemoteControlServer? _remote;
     private VoiceAssistantService? _voiceAssistant;
     private SpeechSynthesizer? _voiceSpeaker;
+    private System.Windows.Forms.NotifyIcon? _trayIcon;
+    private bool _allowExit;
 
     public MainWindow()
     {
@@ -48,7 +50,7 @@ public partial class MainWindow : Window
         _timer.Start();
     }
 
-    private void Window_Loaded(object sender, RoutedEventArgs e)
+    private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         EnsureDesktopShortcut(); RefreshSystem(); LoadNotes(); LoadRemoteApps();
         LoadAppearance(); InitializeParticles(); BuildEffectPreviews();
@@ -61,8 +63,65 @@ public partial class MainWindow : Window
             RemoteStatus.Text = "Пульт запущен. Телефон и ПК должны быть в одной Wi-Fi сети.";
         }
         catch (Exception ex) { RemoteStatus.Text = "Удалённый пульт не запущен: " + ex.Message; }
+        ConfigureAutoStart();
+        InitializeTrayIcon();
+        await StartVoiceAssistantAsync();
     }
-    protected override void OnClosed(EventArgs e) { _voiceAssistant?.Dispose(); _voiceSpeaker?.Dispose(); _remote?.Dispose(); _effectsTimer.Stop(); base.OnClosed(e); }
+    protected override void OnClosed(EventArgs e)
+    {
+        _voiceAssistant?.Dispose();
+        _voiceSpeaker?.Dispose();
+        _remote?.Dispose();
+        _trayIcon?.Dispose();
+        _effectsTimer.Stop();
+        base.OnClosed(e);
+    }
+
+    private void ConfigureAutoStart()
+    {
+        try
+        {
+            string? executable = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(executable) || !File.Exists(executable)) return;
+            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+            key?.SetValue("NEXUS DESKTOP", $"\"{executable}\"");
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Не удалось включить автозапуск: " + ex.Message;
+        }
+    }
+
+    private void InitializeTrayIcon()
+    {
+        if (_trayIcon != null) return;
+        _trayIcon = new System.Windows.Forms.NotifyIcon
+        {
+            Text = "NEXUS DESKTOP",
+            Icon = System.Drawing.SystemIcons.Application,
+            Visible = true
+        };
+        var menu = new System.Windows.Forms.ContextMenuStrip();
+        menu.Items.Add("Открыть NEXUS", null, (_, _) => RestoreFromTray());
+        menu.Items.Add("Выход", null, (_, _) => { _allowExit = true; Close(); });
+        _trayIcon.ContextMenuStrip = menu;
+        _trayIcon.DoubleClick += (_, _) => RestoreFromTray();
+    }
+
+    private void RestoreFromTray()
+    {
+        Show();
+        WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_allowExit) return;
+        e.Cancel = true;
+        Hide();
+        _trayIcon?.ShowBalloonTip(1800, "NEXUS DESKTOP", "Приложение продолжает работать в фоне.", System.Windows.Forms.ToolTipIcon.Info);
+    }
     private void Refresh_Click(object sender, RoutedEventArgs e) { RefreshSystem(); StatusText.Text = "Данные обновлены"; }
     private void RefreshSystem()
     {
@@ -136,7 +195,9 @@ public partial class MainWindow : Window
     private void NavRemote(object s, RoutedEventArgs e) { ShowPage("Панель администратора", "Настрой приложения и подключи телефон через QR-код.", RemotePage); LoadRemoteApps(); }
 
 
-    private async void VoiceStart_Click(object sender, RoutedEventArgs e)
+    private async void VoiceStart_Click(object sender, RoutedEventArgs e) => await StartVoiceAssistantAsync();
+
+    private async Task StartVoiceAssistantAsync()
     {
         VoiceStartButton.IsEnabled = false;
         VoiceProgressBar.Visibility = Visibility.Visible;
@@ -1064,7 +1125,7 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) != true) return;
         try
         {
-            var image = new BitmapImage(new Uri(dialog.FileName)); _wallpaperPath = dialog.FileName;
+            var image = new BitmapImage(new Uri(dialog.FileName)); _wallpaperPath = dialog.FileName; SetDesktopWallpaper(dialog.FileName);
             WallpaperStatus.Text = $"Выбрано: {Path.GetFileName(_wallpaperPath)} · {image.PixelWidth}×{image.PixelHeight}" + (image.PixelWidth >= 3840 && image.PixelHeight >= 2160 ? " · 4K" : " · ниже 4K, но использовать можно");
             ApplyAppearance();
         }
@@ -1143,6 +1204,12 @@ public partial class MainWindow : Window
         public Canvas Canvas { get; } public Ellipse Shape { get; } public int Effect { get; } public double X { get; set; } public double Y { get; set; } public double Speed { get; } public double Drift { get; } public double Angle { get; set; }
         public PreviewParticle(Canvas canvas, Ellipse shape, int effect, double x, double y, double speed, double drift) { Canvas=canvas; Shape=shape; Effect=effect; X=x; Y=y; Speed=speed; Drift=drift; }
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern bool SystemParametersInfo(uint action, uint parameter, string value, uint flags);
+
+    private static bool SetDesktopWallpaper(string path) =>
+        SystemParametersInfo(20, 0, path, 0x01 | 0x02);
+
     private sealed record AppearanceSettings(int Theme,int Effect,string? WallpaperPath = null);
     private sealed record ProcessInfo(int Id, string Name, long Memory, string WindowTitle);
 }

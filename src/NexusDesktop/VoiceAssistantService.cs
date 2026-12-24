@@ -12,7 +12,7 @@ public sealed class VoiceAssistantService : IDisposable
 {
     private const string RussianModelUrl = "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip";
     private const string EnglishModelUrl = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip";
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(20) };
     private readonly Model _model;
     private readonly Model _englishModel;
     private readonly VoskRecognizer _recognizer;
@@ -86,14 +86,21 @@ public sealed class VoiceAssistantService : IDisposable
             using (var archive = ZipFile.OpenRead(zipPath))
             {
                 string extractionRoot = Path.GetFullPath(staging) + Path.DirectorySeparatorChar;
+                int totalEntries = Math.Max(1, archive.Entries.Count);
+                int processedEntries = 0;
                 foreach (var entry in archive.Entries)
                 {
                     string destination = Path.GetFullPath(Path.Combine(staging, entry.FullName));
                     if (!destination.StartsWith(extractionRoot, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("Архив модели содержит недопустимый путь.");
-                    if (string.IsNullOrEmpty(entry.Name)) { Directory.CreateDirectory(destination); continue; }
-                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                    entry.ExtractToFile(destination, true);
+                    if (string.IsNullOrEmpty(entry.Name)) Directory.CreateDirectory(destination);
+                    else
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                        entry.ExtractToFile(destination, true);
+                    }
+                    processedEntries++;
+                    progress?.Report(progressOffset + (int)(progressSpan * (0.85d + 0.14d * processedEntries / totalEntries)));
                 }
             }
 

@@ -1,4 +1,4 @@
-<Window x:Class="NexusDesktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="NEXUS DESKTOP" Height="820" Width="1380" MinHeight="700" MinWidth="1120" WindowStartupLocation="CenterScreen" Background="#090812" Foreground="#F7F4FF" FontFamily="Segoe UI" Loaded="Window_Loaded">
+<Window x:Class="NexusDesktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="NEXUS DESKTOP" Height="820" Width="1380" MinHeight="700" MinWidth="1120" WindowStartupLocation="CenterScreen" Background="#090812" Foreground="#F7F4FF" FontFamily="Segoe UI" Loaded="Window_Loaded" Closing="Window_Closing">
  <Grid x:Name="RootLayout">
   <Grid.ColumnDefinitions><ColumnDefinition Width="238"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
   <Border x:Name="AmbientBackground" Grid.ColumnSpan="2" IsHitTestVisible="False" Opacity="0.13">
