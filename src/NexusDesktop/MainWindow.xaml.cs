@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private readonly List<VisualParticle> _particles = new();
     private readonly List<PreviewParticle> _previewParticles = new();
     private string _wallpaperPath = "";
+    private string _lastAppliedVideoWallpaper = "";
     private readonly Random _random = new();
     private string _spideTarget = "";
     private readonly PerformanceCounter? _cpu;
@@ -941,7 +942,28 @@ public partial class MainWindow : Window
         int effect = Math.Clamp(EffectCombo?.SelectedIndex ?? 1,0,4);
         EffectsCanvas.Visibility = effect == 0 || effect == 4 ? Visibility.Collapsed : Visibility.Visible;
         foreach (var particle in _particles) ResetParticle(particle, true);
-        if (_wallpaperPath.StartsWith("motion:", StringComparison.OrdinalIgnoreCase) || _wallpaperPath.StartsWith("preset:", StringComparison.OrdinalIgnoreCase))
+        if (_wallpaperPath.StartsWith("video:", StringComparison.OrdinalIgnoreCase))
+        {
+            string videoPath = _wallpaperPath["video:".Length..];
+            WallpaperCanvas.Children.Clear();
+            WallpaperCanvas.Visibility = Visibility.Collapsed;
+            RootLayout.Background = new SolidColorBrush(Color.FromRgb(7, 8, 18));
+            if (File.Exists(videoPath))
+            {
+                WallpaperStatus.Text = $"Видеообои: {Path.GetFileName(videoPath)} · воспроизведение на рабочем столе через Lively Wallpaper.";
+                if (!string.Equals(_lastAppliedVideoWallpaper, videoPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (TryApplyLivelyVideoWallpaper(videoPath, out string message))
+                    {
+                        _lastAppliedVideoWallpaper = videoPath;
+                        WallpaperStatus.Text = message;
+                    }
+                    else WallpaperStatus.Text = message;
+                }
+            }
+            else WallpaperStatus.Text = "Видео не найдено. Выбери файл заново.";
+        }
+        else if (_wallpaperPath.StartsWith("motion:", StringComparison.OrdinalIgnoreCase) || _wallpaperPath.StartsWith("preset:", StringComparison.OrdinalIgnoreCase))
         {
             string style = _wallpaperPath.StartsWith("motion:", StringComparison.OrdinalIgnoreCase) ? _wallpaperPath["motion:".Length..] : "liquid";
             RootLayout.Background = new SolidColorBrush(Color.FromRgb(7, 8, 18));
@@ -1138,7 +1160,83 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) { MessageBox.Show(this, "Не удалось открыть изображение: " + ex.Message, "Обои", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
-    private void ClearWallpaper_Click(object sender, RoutedEventArgs e) { _wallpaperPath = ""; WallpaperStatus.Text = "Обои отключены."; ApplyAppearance(); }
+    private void ChooseVideoWallpaper_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Выбери видео для рабочего стола",
+            Filter = "Видео (*.mp4;*.mkv;*.webm;*.mov;*.avi)|*.mp4;*.mkv;*.webm;*.mov;*.avi",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        _wallpaperPath = "video:" + dialog.FileName;
+        _lastAppliedVideoWallpaper = "";
+        ApplyAppearance();
+        File.WriteAllText(_settingsFile, System.Text.Json.JsonSerializer.Serialize(new AppearanceSettings(ThemeCombo.SelectedIndex, EffectCombo.SelectedIndex, _wallpaperPath)));
+        AppearanceStatus.Text = "Видеообои сохранены. При запуске NEXUS они будут применяться автоматически, если Lively установлен.";
+    }
+
+    private bool TryApplyLivelyVideoWallpaper(string path, out string message)
+    {
+        string? lively = FindLivelyExecutable();
+        if (lively == null)
+        {
+            message = "Для настоящих видеообоев нужен бесплатный Lively Wallpaper. Нажми «Установить Lively», затем выбери видео ещё раз.";
+            return false;
+        }
+        try
+        {
+            var start = new ProcessStartInfo(lively) { UseShellExecute = false, CreateNoWindow = true };
+            start.ArgumentList.Add("setwp");
+            start.ArgumentList.Add("--file");
+            start.ArgumentList.Add(path);
+            Process.Start(start);
+            message = $"Видеообои установлены: {Path.GetFileName(path)}. Lively воспроизводит ролик на рабочем столе Windows.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            message = "Не удалось передать видео в Lively: " + ex.Message;
+            return false;
+        }
+    }
+
+    private static string? FindLivelyExecutable()
+    {
+        string[] candidates =
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Lively Wallpaper", "Lively.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Lively Wallpaper", "Lively.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Lively Wallpaper", "Lively.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lively Wallpaper", "Lively.exe")
+        };
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    private void OpenLivelyDownload_Click(object sender, RoutedEventArgs e)
+    {
+        Process.Start(new ProcessStartInfo("https://www.rocksdanister.com/lively/") { UseShellExecute = true });
+    }
+
+    private void ClearWallpaper_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lastAppliedVideoWallpaper.Length > 0 && FindLivelyExecutable() is string lively)
+        {
+            try
+            {
+                var start = new ProcessStartInfo(lively) { UseShellExecute = false, CreateNoWindow = true };
+                start.ArgumentList.Add("closewp");
+                start.ArgumentList.Add("--monitor");
+                start.ArgumentList.Add("-1");
+                Process.Start(start);
+            }
+            catch { }
+        }
+        _lastAppliedVideoWallpaper = "";
+        _wallpaperPath = "";
+        WallpaperStatus.Text = "Обои отключены.";
+        ApplyAppearance();
+    }
     private void InitializeParticles()
     {
         EffectsCanvas.Children.Clear(); _particles.Clear();
