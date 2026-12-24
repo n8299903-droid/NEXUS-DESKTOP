@@ -76,16 +76,37 @@ class MainActivity : AppCompatActivity() {
             setPadding(24, 36, 24, 24)
             setBackgroundColor(Color.rgb(13, 10, 24))
         }
-        val brand = TextView(this).apply {
-            text = "NEXUS REMOTE\nDESKTOP CONTROL"
-            textSize = 23f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            setPadding(8, 24, 8, 28)
+        val toolbar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(4, 8, 0, 18)
         }
+        val brand = TextView(this).apply {
+            text = "NEXUS REMOTE"
+            textSize = 21f
+            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        val menuButton = TextView(this).apply {
+            text = "⋮"
+            textSize = 30f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            contentDescription = "Меню приложения"
+            setPadding(18, 2, 12, 2)
+            setOnClickListener { showAppMenu(this) }
+        }
+        toolbar.addView(brand)
+        toolbar.addView(menuButton)
         status = TextView(this).apply {
             text = "Подключи телефон к NEXUS DESKTOP в той же Wi-Fi сети."
-            textSize = 15f; setTextColor(Color.LTGRAY); setPadding(8, 12, 8, 20)
+            textSize = 15f
+            setTextColor(Color.LTGRAY)
+            setPadding(8, 12, 8, 20)
         }
-        root.addView(brand)
+        root.addView(toolbar)
         root.addView(status)
         root.addView(actionButton("СКАНИРОВАТЬ QR-КОД") { scanQr() })
         root.addView(actionButton("ОТКЛЮЧИТЬ ПРИВЯЗКУ") {
@@ -93,6 +114,48 @@ class MainActivity : AppCompatActivity() {
             token = ""; baseUrl = ""; status.text = "Локальная привязка удалена. Для нового подключения отсканируй QR и введи PIN."
         })
         setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun showAppMenu(anchor: View) {
+        val menu = PopupMenu(this, anchor)
+        menu.menu.add(0, 1, 0, "Обновить список приложений")
+        menu.menu.add(0, 2, 1, "Сканировать QR заново")
+        menu.menu.add(0, 3, 2, "Отвязать телефон")
+        menu.menu.add(0, 4, 3, "О приложении")
+        menu.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> {
+                    if (token.isNotBlank() && baseUrl.isNotBlank()) loadApps()
+                    else status.text = "Сначала подключи телефон к NEXUS DESKTOP."
+                    true
+                }
+                2 -> { scanQr(); true }
+                3 -> {
+                    AlertDialog.Builder(this)
+                        .setTitle("Отвязать телефон?")
+                        .setMessage("Сохранённый токен будет удалён. Для следующего подключения понадобится новый QR-код и PIN.")
+                        .setNegativeButton("Отмена", null)
+                        .setPositiveButton("Отвязать") { _, _ ->
+                            prefs.edit().remove("token").remove("baseUrl").apply()
+                            token = ""
+                            baseUrl = ""
+                            buildHome()
+                            status.text = "Телефон отвязан. Для подключения отсканируй QR-код на ПК."
+                        }.show()
+                    true
+                }
+                4 -> {
+                    AlertDialog.Builder(this)
+                        .setTitle("NEXUS REMOTE")
+                        .setMessage("Пульт управления компьютером. Подключение работает в одной Wi-Fi сети. Привязка хранится на устройстве.")
+                        .setPositiveButton("OK", null)
+                        .show()
+                    true
+                }
+                else -> false
+            }
+        }
+        menu.show()
     }
 
     private fun actionButton(label: String, click: () -> Unit) = Button(this).apply {
