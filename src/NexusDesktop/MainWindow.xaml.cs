@@ -667,14 +667,14 @@ public partial class MainWindow : Window
     private void CopyRemotePin_Click(object sender, RoutedEventArgs e)
     {
         if (_remote == null) return;
-        Clipboard.SetText(_remote.PairingCode);
+        System.Windows.Clipboard.SetText(_remote.PairingCode);
         RemoteStatus.Text = "Одноразовый PIN скопирован.";
     }
 
     private void CopyRemoteAddress_Click(object sender, RoutedEventArgs e)
     {
         if (_remote == null || _remote.LocalAddress == "IP не найден") return;
-        Clipboard.SetText("http://" + _remote.LocalAddress + ":" + _remote.Port);
+        System.Windows.Clipboard.SetText("http://" + _remote.LocalAddress + ":" + _remote.Port);
         RemoteStatus.Text = "Адрес подключения скопирован.";
     }
 
