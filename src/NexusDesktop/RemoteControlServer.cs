@@ -85,21 +85,19 @@ public sealed class RemoteControlServer : IDisposable
                                     var bytes = a.Address.GetAddressBytes();
                                     return !(bytes[0] == 169 && bytes[1] == 254);
                                 })
-                                .Select(a => new
-                                {
-                                    Address = a.Address,
-                                    Gateway = gateway,
-                                    InterfaceType = n.NetworkInterfaceType,
-                                    IsPrivate = IsPrivateIpv4(a.Address)
-                                });
+                                .Select(a => (Address: a.Address, Gateway: gateway,
+                                    InterfaceType: n.NetworkInterfaceType, IsPrivate: IsPrivateIpv4(a.Address)));
                         }
-                        catch { return Enumerable.Empty<dynamic>(); }
+                        catch
+                        {
+                            return Enumerable.Empty<(IPAddress Address, bool Gateway, NetworkInterfaceType InterfaceType, bool IsPrivate)>();
+                        }
                     })
                     .OrderByDescending(x => x.Gateway)
                     .ThenByDescending(x => x.IsPrivate)
                     .ThenBy(x => x.InterfaceType == NetworkInterfaceType.Wireless80211 ? 0 :
                                  x.InterfaceType == NetworkInterfaceType.Ethernet ? 1 : 2)
-                    .Select(x => (string)x.Address.ToString())
+                    .Select(x => x.Address.ToString())
                     .FirstOrDefault();
 
                 if (!string.IsNullOrWhiteSpace(candidates)) return candidates;
