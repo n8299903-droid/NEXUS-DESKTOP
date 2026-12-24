@@ -12,6 +12,26 @@ public sealed class VoiceAssistantService : IDisposable
 {
     private const string RussianModelUrl = "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(20) };
+    private static readonly string[] CommandGrammar =
+    {
+        "[unk]",
+        "джарвис", "джарвес", "жарвис", "джарвиз", "жарвиз", "jarvis",
+        "джарвис открой", "джарвис открой max", "джарвис открой макс",
+        "джарвис открой роблокс", "джарвис открой приложение роблокс",
+        "джарвис открой спайди", "джарвис открой спай", "джарвис открой spy", "джарвис открой spide",
+        "джарвис открой нексус десктоп", "джарвис открой nexus desktop", "джарвис открой нексус",
+        "джарвис запусти max", "джарвис запусти макс",
+        "джарвис запусти роблокс", "джарвис запусти спайди",
+        "открой max", "открой макс", "открой приложение max", "открой приложение макс",
+        "открой роблокс", "открой roblox", "открой приложение роблокс", "открой приложение roblox",
+        "открой спайди", "открой спай", "открой spy", "открой spide",
+        "открой нексус десктоп", "открой nexus desktop", "открой нексус",
+        "запусти max", "запусти макс", "запусти роблокс", "запусти спайди",
+        "включи max", "включи роблокс", "открой steam", "открой стим",
+        "открой discord", "открой дискорд", "открой telegram", "открой телеграм",
+        "диспетчер задач", "открой диспетчер задач", "проводник", "открой проводник",
+        "отмена", "повтори", "стоп"
+    };
     private readonly Model _model;
     private readonly VoskRecognizer _recognizer;
     private WaveInEvent? _microphone;
@@ -116,8 +136,9 @@ public sealed class VoiceAssistantService : IDisposable
         if (!IsModelInstalled) throw new DirectoryNotFoundException("Русская модель ещё не установлена.");
         Vosk.Vosk.SetLogLevel(-1);
         _model = new Model(ModelDirectory);
-        _recognizer = new VoskRecognizer(_model, 16000.0f);
-        _recognizer.SetMaxAlternatives(0);
+        string grammar = JsonSerializer.Serialize(CommandGrammar);
+        _recognizer = new VoskRecognizer(_model, 16000.0f, grammar);
+        _recognizer.SetMaxAlternatives(5);
         _recognizer.SetWords(false);
     }
 
@@ -167,22 +188,70 @@ public sealed class VoiceAssistantService : IDisposable
         try
         {
             if (_recognizer.AcceptWaveform(e.Buffer, e.BytesRecorded))
-                ProcessRecognizedText(ReadText(_recognizer.Result()));
+                ProcessRecognizedTexts(_recognizer.Result());
         }
         catch (Exception ex) { StatusChanged?.Invoke("Ошибка распознавания: " + ex.Message); }
     }
 
-    private static string ReadText(string result)
+    private static List<string> ReadTexts(string result)
     {
         using var document = JsonDocument.Parse(result);
-        return document.RootElement.TryGetProperty("text", out var value) ? (value.GetString() ?? "").Trim() : "";
+        var texts = new List<string>();
+
+        if (document.RootElement.TryGetProperty("text", out var mainText))
+        {
+            string value = (mainText.GetString() ?? "").Trim();
+            if (value.Length > 0) texts.Add(value);
+        }
+
+        if (document.RootElement.TryGetProperty("alternatives", out var alternatives) &&
+            alternatives.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var alternative in alternatives.EnumerateArray())
+            {
+                if (!alternative.TryGetProperty("text", out var textElement)) continue;
+                string value = (textElement.GetString() ?? "").Trim();
+                if (value.Length > 0 && !texts.Contains(value, StringComparer.OrdinalIgnoreCase))
+                    texts.Add(value);
+            }
+        }
+
+        return texts;
+    }
+
+    private void ProcessRecognizedTexts(string result)
+    {
+        List<string> candidates;
+        try { candidates = ReadTexts(result); }
+        catch (JsonException) { return; }
+        if (candidates.Count == 0) return;
+
+        string selected = candidates
+            .OrderByDescending(ScoreRecognitionCandidate)
+            .First();
+
+        ProcessRecognizedText(selected);
+    }
+
+    private static int ScoreRecognitionCandidate(string text)
+    {
+        string normalized = text.ToLowerInvariant();
+        bool wake = Regex.IsMatch(normalized,
+            @"(?<![\\p{L}])(jarvis|джарвис|джарвес|жарвис|джарвиз|жарвиз)(?![\\p{L}])",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        bool action = Regex.IsMatch(normalized,
+            @"\\b(открой|открыть|запусти|запустить|включи|open|launch|start)\\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return (wake ? 100 : 0) + (action ? 30 : 0) + (normalized.Contains("роблокс") || normalized.Contains("max") ||
+            normalized.Contains("макс") || normalized.Contains("spide") || normalized.Contains("spy") ||
+            normalized.Contains("нexus") ? 10 : 0);
     }
 
     private void ProcessRecognizedText(string text)
     {
         if (text.Length == 0) return;
         TranscriptReceived?.Invoke(text);
-        var match = Regex.Match(text, @"(?<![\p{L}])(jarvis|джарвис|джарвес|жарвис)(?![\p{L}])",
+        var match = Regex.Match(text, @"(?<![\p{L}])(jarvis|джарвис|джарвес|жарвис|джарвиз|жарвиз)(?![\p{L}])",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         if (match.Success)
         {
