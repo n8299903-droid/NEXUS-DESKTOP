@@ -159,13 +159,13 @@ class MainActivity : AppCompatActivity() {
         return try {
             val parsed = Uri.parse(withScheme)
             if (!parsed.scheme.equals("http", true) || parsed.host.isNullOrBlank()) return null
-            val builder = parsed.buildUpon()
+            val host = parsed.host ?: return null
+            val port = if (parsed.port == -1) 47821 else parsed.port
+            Uri.Builder()
                 .scheme("http")
-                .encodedPath("")
-                .clearQuery()
-                .fragment(null)
-            if (parsed.port == -1) builder.port(47821)
-            builder.build().toString().trimEnd('/')
+                .authority("$host:$port")
+                .build()
+                .toString().trimEnd('/')
         } catch (_: Exception) {
             null
         }
