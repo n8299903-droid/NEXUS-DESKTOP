@@ -12,21 +12,23 @@ namespace NexusDesktop;
 
 public sealed class RemoteControlServer : IDisposable
 {
-    private readonly TcpListener _listener = new(IPAddress.Any, Port);
+    private TcpListener _listener;
     private readonly CancellationTokenSource _stop = new();
-    private readonly string _pin = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+    private string _pin = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
     private readonly string _appsFile;
     private readonly string _tokenFile;
     private readonly Action<string> _status;
     private string? _token;
     private bool _pinUsed;
-    private readonly DateTime _pinExpiresUtc = DateTime.UtcNow.AddMinutes(10);
+    private DateTime _pinExpiresUtc = DateTime.UtcNow.AddMinutes(10);
     private int _failedPins;
     private DateTime _lockoutUntil = DateTime.MinValue;
-    public const int Port = 47821;
+    public const int DefaultPort = 47821;
+    public int Port { get; private set; } = DefaultPort;
 
     public RemoteControlServer(string appsFile, string tokenFile, Action<string> status)
     {
+        _listener = new TcpListener(IPAddress.Any, DefaultPort);
         _appsFile = appsFile; _tokenFile = tokenFile; _status = status;
         try
         {
@@ -49,41 +51,103 @@ public sealed class RemoteControlServer : IDisposable
     {
         _token = null;
         try { if (File.Exists(_tokenFile)) File.Delete(_tokenFile); } catch { }
-        _pinUsed = true;
-        _status("Привязка телефона отозвана. Перезапусти NEXUS DESKTOP, чтобы создать новый код подключения.");
+        _pin = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+        _pinUsed = false;
+        _pinExpiresUtc = DateTime.UtcNow.AddMinutes(10);
+        _failedPins = 0;
+        _lockoutUntil = DateTime.MinValue;
+        _status("Старая привязка удалена. Новый PIN действует 10 минут и может быть использован один раз.");
     }
-    public string PairingCode => _pin;
-    public string LocalAddress => NetworkInterface.GetAllNetworkInterfaces()
-        .Where(n => n.OperationalStatus == OperationalStatus.Up &&
-            (n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ||
-             n.NetworkInterfaceType == NetworkInterfaceType.Ethernet ||
-             n.NetworkInterfaceType == NetworkInterfaceType.FastEthernetFx ||
-             n.NetworkInterfaceType == NetworkInterfaceType.FastEthernetT))
-        .SelectMany(n =>
-        {
-            var properties = n.GetIPProperties();
-            bool hasGateway = properties.GatewayAddresses.Any(g =>
-                g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
-            return properties.UnicastAddresses
-                .Where(a =>
-                {
-                    if (a.Address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(a.Address))
-                        return false;
-                    byte[] octets = a.Address.GetAddressBytes();
-                    if (octets[0] == 169 && octets[1] == 254) return false;
-                    bool privateAddress = octets[0] == 10 ||
-                        (octets[0] == 192 && octets[1] == 168) ||
-                        (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31);
-                    return privateAddress;
-                })
-                .Select(a => new { Address = a.Address, HasGateway = hasGateway, Type = n.NetworkInterfaceType });
-        })
-        .OrderByDescending(x => x.HasGateway)
-        .ThenBy(x => x.Type == NetworkInterfaceType.Wireless80211 ? 0 : 1)
-        .Select(x => x.Address.ToString())
-        .FirstOrDefault() ?? "IP не найден";
 
-    public void Start() { _listener.Start(); _ = Task.Run(ListenLoop); _status("Пульт запущен"); }
+    public string PairingCode => _pin;
+
+    public string LocalAddress
+    {
+        get
+        {
+            try
+            {
+                var candidates = NetworkInterface.GetAllNetworkInterfaces()
+                    .Where(n => n.OperationalStatus == OperationalStatus.Up)
+                    .SelectMany(n =>
+                    {
+                        try
+                        {
+                            var properties = n.GetIPProperties();
+                            bool gateway = properties.GatewayAddresses.Any(g =>
+                                g.Address.AddressFamily == AddressFamily.InterNetwork &&
+                                !g.Address.Equals(IPAddress.Any));
+                            return properties.UnicastAddresses
+                                .Where(a =>
+                                {
+                                    if (a.Address.AddressFamily != AddressFamily.InterNetwork ||
+                                        IPAddress.IsLoopback(a.Address)) return false;
+                                    var bytes = a.Address.GetAddressBytes();
+                                    return !(bytes[0] == 169 && bytes[1] == 254);
+                                })
+                                .Select(a => new
+                                {
+                                    Address = a.Address,
+                                    Gateway = gateway,
+                                    InterfaceType = n.NetworkInterfaceType,
+                                    IsPrivate = IsPrivateIpv4(a.Address)
+                                });
+                        }
+                        catch { return Enumerable.Empty<dynamic>(); }
+                    })
+                    .OrderByDescending(x => x.Gateway)
+                    .ThenByDescending(x => x.IsPrivate)
+                    .ThenBy(x => x.InterfaceType == NetworkInterfaceType.Wireless80211 ? 0 :
+                                 x.InterfaceType == NetworkInterfaceType.Ethernet ? 1 : 2)
+                    .Select(x => (string)x.Address.ToString())
+                    .FirstOrDefault();
+
+                if (!string.IsNullOrWhiteSpace(candidates)) return candidates;
+
+                return Dns.GetHostAddresses(Dns.GetHostName())
+                    .FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork &&
+                                         !IPAddress.IsLoopback(a) &&
+                                         !(a.GetAddressBytes()[0] == 169 && a.GetAddressBytes()[1] == 254))
+                    ?.ToString() ?? "IP не найден";
+            }
+            catch { return "IP не найден"; }
+        }
+    }
+
+    private static bool IsPrivateIpv4(IPAddress address)
+    {
+        byte[] b = address.GetAddressBytes();
+        return b[0] == 10 ||
+               (b[0] == 192 && b[1] == 168) ||
+               (b[0] == 172 && b[1] >= 16 && b[1] <= 31);
+    }
+
+    public void Start()
+    {
+        SocketException? lastError = null;
+        for (int candidatePort = DefaultPort; candidatePort < DefaultPort + 16; candidatePort++)
+        {
+            var candidate = new TcpListener(IPAddress.Any, candidatePort);
+            try
+            {
+                candidate.Start();
+                _listener = candidate;
+                Port = candidatePort;
+                _ = Task.Run(ListenLoop);
+                _status($"Пульт запущен на порту {Port}");
+                return;
+            }
+            catch (SocketException ex)
+            {
+                lastError = ex;
+                candidate.Stop();
+            }
+        }
+
+        throw new InvalidOperationException(
+            "Не удалось открыть порт для NEXUS REMOTE (проверены порты 47821–47836). " +
+            (lastError?.Message ?? "Порт занят или доступ запрещён."));
+    }
     private async Task ListenLoop()
     {
         while (!_stop.IsCancellationRequested)
