@@ -83,8 +83,8 @@ public partial class MainWindow : Window
         {
             string? executable = Environment.ProcessPath;
             if (string.IsNullOrWhiteSpace(executable) || !File.Exists(executable)) return;
-            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-            key?.SetValue("NEXUS DESKTOP", $"\\\"{executable}\\\"");
+            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+            key?.SetValue("NEXUS DESKTOP", $"\"{executable}\"");
         }
         catch (Exception ex)
         {
