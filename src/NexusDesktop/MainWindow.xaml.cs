@@ -1005,10 +1005,13 @@ public partial class MainWindow : Window
         image.Freeze();
 
         string bitmapPath = Path.Combine(_dataDir, "desktop-wallpaper.bmp");
-        var encoder = new BmpBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(image));
-        using (var output = new FileStream(bitmapPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        if (!string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(bitmapPath), StringComparison.OrdinalIgnoreCase))
+        {
+            var encoder = new BmpBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(image));
+            using var output = new FileStream(bitmapPath, FileMode.Create, FileAccess.Write, FileShare.None);
             encoder.Save(output);
+        }
 
         if (!SetDesktopWallpaper(bitmapPath))
             throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(),
