@@ -55,6 +55,7 @@
      <Button x:Name="NavOverviewButton" Content="◈   Обзор" HorizontalContentAlignment="Left" Background="#302447" Click="NavOverview" Margin="0,2"/>
      <Button x:Name="NavMonitorButton" Content="▦   Мониторинг" HorizontalContentAlignment="Left" Background="Transparent" Click="NavMonitor" Margin="0,2"/>
      <Button x:Name="NavMaintenanceButton" Content="⚙   Обслуживание" HorizontalContentAlignment="Left" Background="Transparent" Click="NavMaintenance" Margin="0,2"/>
+     <Button x:Name="NavSecurityButton" Content="🛡   Безопасность" HorizontalContentAlignment="Left" Background="Transparent" Click="NavSecurity" Margin="0,2"/>
      <Button x:Name="NavStartupButton" Content="◉   Автозагрузка" Visibility="Collapsed" HorizontalContentAlignment="Left" Background="Transparent" Click="NavStartup" Margin="0,2"/>
      <Button x:Name="NavProcessesButton" Content="▤   Процессы" Visibility="Collapsed" HorizontalContentAlignment="Left" Background="Transparent" Click="NavProcesses" Margin="0,2"/>
      <Button x:Name="NavNotesButton" Content="✎   Заметки и задачи" Visibility="Collapsed" HorizontalContentAlignment="Left" Background="Transparent" Click="NavNotes" Margin="0,2"/>
@@ -155,6 +156,47 @@
        <TextBlock x:Name="VoiceStatus" Text="Голосовой режим выключен. Микрофон не используется." Foreground="#D8D0E8" TextWrapping="Wrap" Margin="0,6,0,16"/>
        <TextBlock Text="ПОСЛЕДНЯЯ ФРАЗА" Foreground="#C5A8FF" FontWeight="SemiBold" FontSize="10"/>
        <TextBlock x:Name="VoiceTranscript" Text="Пока ничего не распознано." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,6,0,0"/>
+      </StackPanel>
+     </Border>
+    </StackPanel>
+    <StackPanel x:Name="SecurityPage" Visibility="Collapsed">
+     <Border Background="#D9171426" CornerRadius="18" Padding="22" Margin="0,0,0,16">
+      <StackPanel>
+       <TextBlock Text="NEXUS SECURITY · WINDOWS DEFENDER" Foreground="#B69AFF" FontSize="10" FontWeight="Bold"/>
+       <TextBlock Text="Защита компьютера" FontSize="24" FontWeight="SemiBold" Margin="0,7,0,5"/>
+       <TextBlock Text="Панель использует встроенный Microsoft Defender и брандмауэр Windows. NEXUS не подменяет антивирус и не показывает выдуманные результаты." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,16"/>
+       <WrapPanel Margin="0,0,0,12">
+        <Button Content="↻ Проверить защиту" Click="RefreshSecurity_Click" Background="#7453C6" Margin="0,0,8,8"/>
+        <Button Content="Обновить базы Defender" Click="UpdateDefender_Click" Margin="0,0,8,8"/>
+        <Button Content="Открыть Безопасность Windows" Click="OpenWindowsSecurity_Click" Margin="0,0,8,8"/>
+       </WrapPanel>
+       <TextBlock x:Name="SecurityStatusText" Text="Нажми «Проверить защиту», чтобы получить актуальное состояние Windows Defender." Foreground="#D8D0E8" TextWrapping="Wrap" Margin="0,0,0,10"/>
+       <TextBlock x:Name="DefenderDetailsText" Text="Сведения о защите ещё не загружены." Foreground="#AFA5C5" TextWrapping="Wrap"/>
+       <TextBlock x:Name="FirewallDetailsText" Text="Состояние брандмауэра ещё не загружено." Foreground="#AFA5C5" TextWrapping="Wrap" Margin="0,8,0,0"/>
+      </StackPanel>
+     </Border>
+     <Border Background="#D9171426" CornerRadius="18" Padding="22" Margin="0,0,0,16">
+      <StackPanel>
+       <TextBlock Text="АНТИВИРУСНАЯ ПРОВЕРКА" Foreground="#B69AFF" FontSize="10" FontWeight="Bold"/>
+       <TextBlock Text="Сканирование Microsoft Defender" FontSize="19" FontWeight="SemiBold" Margin="0,7,0,5"/>
+       <TextBlock Text="Быстрая проверка ищет угрозы в наиболее важных областях. Полная проверка может занять продолжительное время. Windows может запросить подтверждение администратора." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,14"/>
+       <WrapPanel>
+        <Button Content="Быстрая проверка" Click="QuickDefenderScan_Click" Background="#7453C6" Margin="0,0,8,8"/>
+        <Button Content="Полная проверка" Click="FullDefenderScan_Click" Margin="0,0,8,8"/>
+       </WrapPanel>
+       <TextBlock x:Name="ScanStatusText" Text="Сканирование ещё не запускалось." Foreground="#D8D0E8" TextWrapping="Wrap" Margin="0,6,0,0"/>
+      </StackPanel>
+     </Border>
+     <Border Background="#D9171426" CornerRadius="18" Padding="22">
+      <StackPanel>
+       <TextBlock Text="ДОПОЛНИТЕЛЬНЫЕ ИНСТРУМЕНТЫ" Foreground="#B69AFF" FontSize="10" FontWeight="Bold"/>
+       <TextBlock Text="Системные панели Windows" FontSize="19" FontWeight="SemiBold" Margin="0,7,0,12"/>
+       <WrapPanel>
+        <Button Content="Центр обновления" Click="OpenWindowsUpdate_Click" Margin="0,0,8,8"/>
+        <Button Content="Диспетчер задач" Click="OpenTaskManager_Click" Margin="0,0,8,8"/>
+        <Button Content="Диспетчер устройств" Click="OpenDeviceManager_Click" Margin="0,0,8,8"/>
+        <Button Content="Параметры хранилища" Click="OpenStorageSettings_Click" Margin="0,0,8,8"/>
+       </WrapPanel>
       </StackPanel>
      </Border>
     </StackPanel>
