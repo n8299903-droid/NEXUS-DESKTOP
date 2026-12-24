@@ -1,4 +1,44 @@
 <Window x:Class="NexusDesktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="NEXUS DESKTOP" Height="820" Width="1380" MinHeight="700" MinWidth="1120" WindowStartupLocation="CenterScreen" Background="#090812" Foreground="#F7F4FF" FontFamily="Segoe UI" Loaded="Window_Loaded" Closing="Window_Closing">
+ <Window.Resources>
+  <Style TargetType="{x:Type Button}">
+   <Setter Property="Foreground" Value="#F7F4FF"/>
+   <Setter Property="Background" Value="#302447"/>
+   <Setter Property="BorderBrush" Value="#51416D"/>
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="Padding" Value="13,9"/>
+   <Setter Property="FontSize" Value="12"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="{x:Type Button}">
+      <Border x:Name="ButtonSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" SnapsToDevicePixels="True">
+       <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ButtonSurface" Property="BorderBrush" Value="#A58BFF"/><Setter TargetName="ButtonSurface" Property="Opacity" Value="0.96"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="ButtonSurface" Property="Opacity" Value="0.78"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="ButtonSurface" Property="Opacity" Value="0.42"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style TargetType="{x:Type TextBox}">
+   <Setter Property="Foreground" Value="#F7F4FF"/><Setter Property="Background" Value="#1B162A"/>
+   <Setter Property="BorderBrush" Value="#51416D"/><Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="Padding" Value="10,8"/><Setter Property="CaretBrush" Value="#C5A8FF"/>
+  </Style>
+  <Style TargetType="{x:Type ListBox}">
+   <Setter Property="Foreground" Value="#F7F4FF"/><Setter Property="Background" Value="#151121"/>
+   <Setter Property="BorderBrush" Value="#342A49"/><Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="Padding" Value="6"/>
+  </Style>
+  <Style TargetType="{x:Type ComboBox}">
+   <Setter Property="Foreground" Value="#F7F4FF"/><Setter Property="Background" Value="#211B32"/>
+   <Setter Property="BorderBrush" Value="#51416D"/><Setter Property="Padding" Value="8"/>
+  </Style>
+ </Window.Resources>
  <Grid x:Name="RootLayout">
   <Grid.ColumnDefinitions><ColumnDefinition Width="238"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
   <Border x:Name="AmbientBackground" Grid.ColumnSpan="2" IsHitTestVisible="False" Opacity="0.13">
