@@ -11,12 +11,9 @@ namespace NexusDesktop;
 public sealed class VoiceAssistantService : IDisposable
 {
     private const string RussianModelUrl = "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip";
-    private const string EnglishModelUrl = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(20) };
     private readonly Model _model;
-    private readonly Model _englishModel;
     private readonly VoskRecognizer _recognizer;
-    private readonly VoskRecognizer _englishRecognizer;
     private WaveInEvent? _microphone;
     private DateTime _armedUntilUtc = DateTime.MinValue;
     private DateTime _lastWakeAtUtc = DateTime.MinValue;
@@ -30,11 +27,8 @@ public sealed class VoiceAssistantService : IDisposable
 
     public static string ModelDirectory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NexusDesktop", "voice-model");
-    public static string EnglishModelDirectory =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NexusDesktop", "voice-model-en");
 
-    public static bool IsModelInstalled =>
-        IsValidModel(ModelDirectory) && IsValidModel(EnglishModelDirectory);
+    public static bool IsModelInstalled => IsValidModel(ModelDirectory);
 
     private static bool IsValidModel(string path) =>
         File.Exists(Path.Combine(path, "am", "final.mdl")) && Directory.Exists(Path.Combine(path, "conf"));
@@ -43,17 +37,16 @@ public sealed class VoiceAssistantService : IDisposable
     {
         string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NexusDesktop");
         Directory.CreateDirectory(root);
-        await InstallModelAsync(RussianModelUrl, ModelDirectory, "vosk-model-ru.zip", progress, 0, 50, cancellationToken);
-        await InstallModelAsync(EnglishModelUrl, EnglishModelDirectory, "vosk-model-en.zip", progress, 50, 50, cancellationToken);
+        await InstallModelAsync(RussianModelUrl, ModelDirectory, "vosk-model-ru.zip", progress, cancellationToken);
         progress?.Report(100);
     }
 
     private static async Task InstallModelAsync(string modelUrl, string destinationModel, string zipName,
-        IProgress<int>? progress, int progressOffset, int progressSpan, CancellationToken cancellationToken)
+        IProgress<int>? progress, CancellationToken cancellationToken)
     {
         if (IsValidModel(destinationModel))
         {
-            progress?.Report(progressOffset + progressSpan);
+            progress?.Report(100);
             return;
         }
 
@@ -79,7 +72,7 @@ public sealed class VoiceAssistantService : IDisposable
                     await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
                     received += read;
                     if (total > 0)
-                        progress?.Report(progressOffset + (int)Math.Clamp(received * progressSpan * 0.85d / total, 0, progressSpan - 1));
+                        progress?.Report((int)Math.Clamp(received * 85d / total, 0, 84));
                 }
             }
 
@@ -100,17 +93,16 @@ public sealed class VoiceAssistantService : IDisposable
                         entry.ExtractToFile(destination, true);
                     }
                     processedEntries++;
-                    progress?.Report(progressOffset + (int)(progressSpan * (0.85d + 0.14d * processedEntries / totalEntries)));
+                    progress?.Report(85 + (int)(14d * processedEntries / totalEntries));
                 }
             }
 
-            string? modelRoot = Directory.GetDirectories(staging)
-                .FirstOrDefault(d => IsValidModel(d));
-            if (modelRoot == null) throw new InvalidDataException("В архиве не найдена модель Vosk.");
+            string? modelRoot = Directory.GetDirectories(staging).FirstOrDefault(IsValidModel);
+            if (modelRoot == null) throw new InvalidDataException("В архиве не найдена русская модель Vosk.");
 
             if (Directory.Exists(destinationModel)) Directory.Delete(destinationModel, true);
             Directory.Move(modelRoot, destinationModel);
-            progress?.Report(progressOffset + progressSpan);
+            progress?.Report(100);
         }
         finally
         {
@@ -121,16 +113,12 @@ public sealed class VoiceAssistantService : IDisposable
 
     public VoiceAssistantService()
     {
-        if (!IsModelInstalled) throw new DirectoryNotFoundException("Русская и английская модели ещё не установлены.");
+        if (!IsModelInstalled) throw new DirectoryNotFoundException("Русская модель ещё не установлена.");
         Vosk.Vosk.SetLogLevel(-1);
         _model = new Model(ModelDirectory);
-        _englishModel = new Model(EnglishModelDirectory);
         _recognizer = new VoskRecognizer(_model, 16000.0f);
-        _englishRecognizer = new VoskRecognizer(_englishModel, 16000.0f);
         _recognizer.SetMaxAlternatives(0);
-        _englishRecognizer.SetMaxAlternatives(0);
         _recognizer.SetWords(false);
-        _englishRecognizer.SetWords(false);
     }
 
     public void Start()
@@ -153,7 +141,7 @@ public sealed class VoiceAssistantService : IDisposable
         try
         {
             microphone.StartRecording();
-            StatusChanged?.Invoke("Слушаю. Скажи «Джарвис» или «Jarvis».");
+            StatusChanged?.Invoke("Слушаю русскую речь. Скажи «Джарвис».");
         }
         catch
         {
@@ -180,8 +168,6 @@ public sealed class VoiceAssistantService : IDisposable
         {
             if (_recognizer.AcceptWaveform(e.Buffer, e.BytesRecorded))
                 ProcessRecognizedText(ReadText(_recognizer.Result()));
-            if (_englishRecognizer.AcceptWaveform(e.Buffer, e.BytesRecorded))
-                ProcessRecognizedText(ReadText(_englishRecognizer.Result()));
         }
         catch (Exception ex) { StatusChanged?.Invoke("Ошибка распознавания: " + ex.Message); }
     }
@@ -236,9 +222,7 @@ public sealed class VoiceAssistantService : IDisposable
         if (_disposed) return;
         Stop();
         _recognizer.Dispose();
-        _englishRecognizer.Dispose();
         _model.Dispose();
-        _englishModel.Dispose();
         _disposed = true;
     }
 }
