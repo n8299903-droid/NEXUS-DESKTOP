@@ -1431,7 +1431,7 @@ public partial class MainWindow : Window
                     Color.FromArgb(175, (byte)(i % 2 == 0 ? colors.Item3.R : colors.Item4.R),
                         (byte)(i % 2 == 0 ? colors.Item3.G : colors.Item4.G),
                         (byte)(i % 2 == 0 ? colors.Item3.B : colors.Item4.B)), 0);
-                var pen = new Pen(ribbonBrush, width * (style == "neon" ? 0.0025 : 0.0045))
+                var pen = new System.Windows.Media.Pen(ribbonBrush, width * (style == "neon" ? 0.0025 : 0.0045))
                 {
                     StartLineCap = PenLineCap.Round,
                     EndLineCap = PenLineCap.Round
@@ -1453,13 +1453,13 @@ public partial class MainWindow : Window
                             new Point(width * 1.1, y - 25), true, false);
                     }
                     wave.Freeze();
-                    dc.DrawGeometry(null, new Pen(new SolidColorBrush(Color.FromArgb(45, 170, 239, 255)), 10 + i * 2), wave);
+                    dc.DrawGeometry(null, new System.Windows.Media.Pen(new SolidColorBrush(Color.FromArgb(45, 170, 239, 255)), 10 + i * 2), wave);
                 }
             }
 
             if (style.Equals("neon", StringComparison.OrdinalIgnoreCase))
             {
-                var gridPen = new Pen(new SolidColorBrush(Color.FromArgb(35, 120, 194, 255)), 2);
+                var gridPen = new System.Windows.Media.Pen(new SolidColorBrush(Color.FromArgb(35, 120, 194, 255)), 2);
                 for (int i = 0; i < 24; i++)
                 {
                     double x = i * width / 23.0;
