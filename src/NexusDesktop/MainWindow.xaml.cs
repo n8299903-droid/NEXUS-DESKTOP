@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private readonly List<VisualParticle> _particles = new();
     private readonly List<PreviewParticle> _previewParticles = new();
     private string _wallpaperPath = "";
+    private string _activeAnimatedScene = "aurora";
     private string _lastAppliedVideoWallpaper = "";
     private readonly Random _random = new();
     private string _spideTarget = "";
@@ -1077,7 +1078,14 @@ public partial class MainWindow : Window
             if (File.Exists(_settingsFile))
             {
                 var settings = System.Text.Json.JsonSerializer.Deserialize<AppearanceSettings>(File.ReadAllText(_settingsFile));
-                _wallpaperPath = settings?.WallpaperPath ?? "";
+                if (settings != null)
+                {
+                    ThemeCombo.SelectedIndex = Math.Clamp(settings.Theme, 0, 3);
+                    EffectCombo.SelectedIndex = Math.Clamp(settings.Effect, 0, 4);
+                    _wallpaperPath = settings.WallpaperPath ?? "";
+                    _activeAnimatedScene = string.IsNullOrWhiteSpace(settings.AnimatedScene)
+                        ? "aurora" : settings.AnimatedScene;
+                }
             }
 
             if (_wallpaperPath.StartsWith("video:", StringComparison.OrdinalIgnoreCase) ||
@@ -1088,13 +1096,13 @@ public partial class MainWindow : Window
             if (!string.IsNullOrWhiteSpace(_wallpaperPath) && File.Exists(_wallpaperPath))
             {
                 var image = ApplyDesktopWallpaper(_wallpaperPath);
-                WallpaperStatus.Text = "Текущие обои Windows: " + Path.GetFileName(_wallpaperPath) +
+                WallpaperStatus.Text = "Обои Windows восстановлены: " + Path.GetFileName(_wallpaperPath) +
                     " · " + image.PixelWidth + "×" + image.PixelHeight;
             }
             else if (!string.IsNullOrWhiteSpace(_wallpaperPath))
             {
                 _wallpaperPath = "";
-                WallpaperStatus.Text = "Сохранённое изображение больше не найдено. Выбери его заново.";
+                WallpaperStatus.Text = "Сохранённая картинка не найдена. Выбери её или готовый фон.";
             }
         }
         catch (Exception ex)
@@ -1107,19 +1115,48 @@ public partial class MainWindow : Window
 
     private void SaveAppearance_Click(object sender, RoutedEventArgs e)
     {
+        SaveAppearanceSettings();
+        AppearanceStatus.Text = "Оформление сохранено.";
+    }
+
+    private void SaveAppearanceSettings()
+    {
         File.WriteAllText(_settingsFile, System.Text.Json.JsonSerializer.Serialize(
-            new AppearanceSettings(0, 0, _wallpaperPath)));
-        AppearanceStatus.Text = "Путь к изображению сохранён.";
+            new AppearanceSettings(ThemeCombo.SelectedIndex, EffectCombo.SelectedIndex, _wallpaperPath, _activeAnimatedScene)));
     }
 
     private void ApplyAppearance()
     {
-        RootLayout.Background = new SolidColorBrush(Color.FromRgb(9, 8, 18));
-        WallpaperCanvas.Children.Clear();
-        WallpaperCanvas.Visibility = Visibility.Collapsed;
-        EffectsCanvas.Visibility = Visibility.Collapsed;
-        if (string.IsNullOrWhiteSpace(_wallpaperPath) && WallpaperStatus != null)
-            WallpaperStatus.Text = "Выбери изображение — NEXUS сразу применит его к рабочему столу Windows.";
+        var palettes = new[]
+        {
+            new[] { Color.FromRgb(108,74,200), Color.FromRgb(23,45,98), Color.FromRgb(53,26,87) },
+            new[] { Color.FromRgb(20,130,190), Color.FromRgb(18,53,100), Color.FromRgb(28,35,83) },
+            new[] { Color.FromRgb(28,145,112), Color.FromRgb(20,76,80), Color.FromRgb(22,42,62) },
+            new[] { Color.FromRgb(205,91,94), Color.FromRgb(104,49,112), Color.FromRgb(48,28,67) }
+        };
+
+        int theme = Math.Clamp(ThemeCombo?.SelectedIndex ?? 0, 0, 3);
+        if (AmbientBackground?.Background is LinearGradientBrush ambient && ambient.GradientStops.Count >= 3)
+            for (int i = 0; i < 3; i++) ambient.GradientStops[i].Color = palettes[theme][i];
+
+        int effect = Math.Clamp(EffectCombo?.SelectedIndex ?? 1, 0, 4);
+        EffectsCanvas.Visibility = effect == 0 || effect == 4 ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var particle in _particles) ResetParticle(particle, true);
+
+        if (!string.IsNullOrWhiteSpace(_activeAnimatedScene))
+            BuildAnimatedWallpaper(_activeAnimatedScene);
+        else
+        {
+            WallpaperCanvas.Children.Clear();
+            WallpaperCanvas.Visibility = Visibility.Collapsed;
+        }
+
+        UpdatePreviewSelection();
+        _effectsTimer.Start();
+
+        if (string.IsNullOrWhiteSpace(_wallpaperPath) && WallpaperStatus != null &&
+            string.IsNullOrWhiteSpace(WallpaperStatus.Text))
+            WallpaperStatus.Text = "Выбери готовые 4K-обои или своё изображение.";
     }
 
     private BitmapImage ApplyDesktopWallpaper(string sourcePath)
@@ -1270,14 +1307,193 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ApplyPresetWallpaper_Click(object sender, RoutedEventArgs e)
+    private void ApplyBuiltInWallpaper_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button button || button.Tag is not string preset) return;
-        _wallpaperPath = "preset:" + preset;
-        _lastAppliedVideoWallpaper = "";
-        ApplyAppearance();
-        File.WriteAllText(_settingsFile, System.Text.Json.JsonSerializer.Serialize(new AppearanceSettings(ThemeCombo.SelectedIndex, EffectCombo.SelectedIndex, _wallpaperPath)));
-        AppearanceStatus.Text = "Анимированные обои отправлены в Lively и сохранены. Сцена масштабируется под разрешение монитора.";
+
+        try
+        {
+            WallpaperStatus.Text = "Создаю " + preset.ToUpperInvariant() + " в разрешении 3840×2160…";
+            UpdateLayout();
+
+            string folder = Path.Combine(_dataDir, "Wallpapers");
+            Directory.CreateDirectory(folder);
+            string imagePath = Path.Combine(folder, preset + "-4k.bmp");
+
+            RenderBuiltInWallpaper(preset, imagePath, 3840, 2160);
+            var image = ApplyDesktopWallpaper(imagePath);
+
+            _activeAnimatedScene = preset;
+            ApplyAppearance();
+            SaveAppearanceSettings();
+
+            WallpaperStatus.Text = "Готовые обои применены к рабочему столу Windows: " +
+                preset.ToUpperInvariant() + " · " + image.PixelWidth + "×" + image.PixelHeight + ".";
+            AppearanceStatus.Text = "4K-фон создан локально. Ничего скачивать или устанавливать не пришлось.";
+        }
+        catch (Exception ex)
+        {
+            WallpaperStatus.Text = "Не удалось создать или применить фон: " + ex.Message;
+            MessageBox.Show(this, WallpaperStatus.Text, "NEXUS DESKTOP", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private static void RenderBuiltInWallpaper(string style, string outputPath, int width, int height)
+    {
+        var colors = style.ToLowerInvariant() switch
+        {
+            "ocean" => (Color.FromRgb(5, 23, 48), Color.FromRgb(10, 106, 143), Color.FromRgb(76, 222, 227), Color.FromRgb(13, 48, 94)),
+            "neon" => (Color.FromRgb(8, 5, 22), Color.FromRgb(67, 25, 117), Color.FromRgb(35, 205, 255), Color.FromRgb(244, 48, 166)),
+            "space" => (Color.FromRgb(2, 4, 18), Color.FromRgb(28, 17, 74), Color.FromRgb(103, 90, 211), Color.FromRgb(228, 129, 210)),
+            "sunset" => (Color.FromRgb(36, 20, 57), Color.FromRgb(159, 57, 91), Color.FromRgb(255, 166, 91), Color.FromRgb(255, 220, 147)),
+            "sakura" => (Color.FromRgb(35, 20, 45), Color.FromRgb(114, 55, 96), Color.FromRgb(255, 160, 194), Color.FromRgb(255, 220, 224)),
+            "prism" => (Color.FromRgb(6, 12, 31), Color.FromRgb(48, 69, 132), Color.FromRgb(72, 234, 255), Color.FromRgb(229, 94, 210)),
+            _ => (Color.FromRgb(3, 10, 28), Color.FromRgb(15, 58, 83), Color.FromRgb(78, 238, 203), Color.FromRgb(121, 112, 255))
+        };
+
+        var visual = new DrawingVisual();
+        var random = new Random(style.GetHashCode(StringComparison.Ordinal));
+        var bounds = new Rect(0, 0, width, height);
+
+        using (DrawingContext dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(new LinearGradientBrush(colors.Item1, colors.Item2, 35), null, bounds);
+
+            // Wide soft glows make each generated background look layered rather than flat.
+            for (int i = 0; i < 9; i++)
+            {
+                Color glow = i % 2 == 0 ? colors.Item3 : colors.Item4;
+                var brush = new RadialGradientBrush(new GradientStopCollection
+                {
+                    new GradientStop(Color.FromArgb(110, glow.R, glow.G, glow.B), 0),
+                    new GradientStop(Color.FromArgb(35, glow.R, glow.G, glow.B), 0.55),
+                    new GradientStop(Color.FromArgb(0, glow.R, glow.G, glow.B), 1)
+                });
+                double radius = width * (0.12 + random.NextDouble() * 0.22);
+                dc.DrawEllipse(brush, null,
+                    new Point(random.NextDouble() * width, random.NextDouble() * height),
+                    radius, radius * (0.55 + random.NextDouble() * 0.45));
+            }
+
+            if (style.Equals("space", StringComparison.OrdinalIgnoreCase))
+            {
+                for (int i = 0; i < 360; i++)
+                {
+                    byte alpha = (byte)random.Next(90, 245);
+                    double radius = random.NextDouble() < 0.08 ? 3.5 : 1.1 + random.NextDouble() * 1.3;
+                    var star = new SolidColorBrush(Color.FromArgb(alpha, 240, 244, 255));
+                    dc.DrawEllipse(star, null, new Point(random.NextDouble() * width, random.NextDouble() * height),
+                        radius, radius);
+                }
+                dc.DrawEllipse(new RadialGradientBrush(colors.Item4, colors.Item2), null,
+                    new Point(width * 0.72, height * 0.42), width * 0.14, width * 0.14);
+                dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(7, 9, 31)), null,
+                    new Point(width * 0.69, height * 0.39), width * 0.14, width * 0.14);
+            }
+            else if (style.Equals("sunset", StringComparison.OrdinalIgnoreCase))
+            {
+                dc.DrawEllipse(new RadialGradientBrush(colors.Item4, Color.FromArgb(0, colors.Item4.R, colors.Item4.G, colors.Item4.B)),
+                    null, new Point(width * 0.72, height * 0.42), width * 0.20, width * 0.20);
+                dc.DrawEllipse(new SolidColorBrush(colors.Item4), null,
+                    new Point(width * 0.72, height * 0.42), width * 0.095, width * 0.095);
+
+                var mountain = new StreamGeometry();
+                using (var ctx = mountain.Open())
+                {
+                    ctx.BeginFigure(new Point(0, height * 0.82), true, true);
+                    ctx.LineTo(new Point(width * 0.23, height * 0.55), true, false);
+                    ctx.LineTo(new Point(width * 0.43, height * 0.80), true, false);
+                    ctx.LineTo(new Point(width * 0.66, height * 0.59), true, false);
+                    ctx.LineTo(new Point(width, height * 0.86), true, false);
+                }
+                mountain.Freeze();
+                dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(24, 19, 51)), null, mountain);
+            }
+
+            // Curved luminous ribbons for aurora, ocean, neon, sakura and prism.
+            for (int i = 0; i < 6; i++)
+            {
+                var geometry = new StreamGeometry();
+                double y = height * (0.25 + i * 0.105);
+                using (var ctx = geometry.Open())
+                {
+                    ctx.BeginFigure(new Point(-width * 0.08, y), false, false);
+                    ctx.BezierTo(
+                        new Point(width * 0.22, y - height * (0.28 + i * 0.015)),
+                        new Point(width * 0.58, y + height * (0.32 - i * 0.015)),
+                        new Point(width * 1.08, y - height * 0.08),
+                        true, false);
+                }
+                geometry.Freeze();
+
+                var ribbonBrush = new LinearGradientBrush(
+                    Color.FromArgb(0, colors.Item3.R, colors.Item3.G, colors.Item3.B),
+                    Color.FromArgb(175, (byte)(i % 2 == 0 ? colors.Item3.R : colors.Item4.R),
+                        (byte)(i % 2 == 0 ? colors.Item3.G : colors.Item4.G),
+                        (byte)(i % 2 == 0 ? colors.Item3.B : colors.Item4.B)), 0);
+                var pen = new Pen(ribbonBrush, width * (style == "neon" ? 0.0025 : 0.0045))
+                {
+                    StartLineCap = PenLineCap.Round,
+                    EndLineCap = PenLineCap.Round
+                };
+                dc.DrawGeometry(null, pen, geometry);
+            }
+
+            if (style.Equals("ocean", StringComparison.OrdinalIgnoreCase))
+            {
+                for (int i = 0; i < 10; i++)
+                {
+                    var wave = new StreamGeometry();
+                    using (var ctx = wave.Open())
+                    {
+                        double y = height * (0.55 + i * 0.045);
+                        ctx.BeginFigure(new Point(-width * 0.1, y), false, false);
+                        ctx.BezierTo(new Point(width * 0.25, y - 100 - i * 12),
+                            new Point(width * 0.65, y + 100 + i * 8),
+                            new Point(width * 1.1, y - 25), true, false);
+                    }
+                    wave.Freeze();
+                    dc.DrawGeometry(null, new Pen(new SolidColorBrush(Color.FromArgb(45, 170, 239, 255)), 10 + i * 2), wave);
+                }
+            }
+
+            if (style.Equals("neon", StringComparison.OrdinalIgnoreCase))
+            {
+                var gridPen = new Pen(new SolidColorBrush(Color.FromArgb(35, 120, 194, 255)), 2);
+                for (int i = 0; i < 24; i++)
+                {
+                    double x = i * width / 23.0;
+                    dc.DrawLine(gridPen, new Point(x, height * 0.58), new Point(width * 0.5 + (x - width * 0.5) * 1.5, height));
+                }
+            }
+
+            if (style.Equals("sakura", StringComparison.OrdinalIgnoreCase))
+            {
+                for (int i = 0; i < 75; i++)
+                {
+                    double x = random.NextDouble() * width;
+                    double y = random.NextDouble() * height;
+                    double size = 8 + random.NextDouble() * 17;
+                    var petal = new SolidColorBrush(Color.FromArgb((byte)random.Next(45, 125), 255, 171, 210));
+                    dc.DrawEllipse(petal, null, new Point(x, y), size * 0.7, size * 0.35);
+                }
+            }
+
+            // Fine grain-like points add detail to all themes.
+            for (int i = 0; i < 110; i++)
+            {
+                byte alpha = (byte)random.Next(12, 40);
+                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(alpha, 255, 255, 255)), null,
+                    new Point(random.NextDouble() * width, random.NextDouble() * height), 1.2, 1.2);
+            }
+        }
+
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var encoder = new BmpBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var output = new FileStream(outputPath, FileMode.Create, FileAccess.Write, FileShare.None);
+        encoder.Save(output);
     }
 
     private void BuildEffectPreviews()
@@ -1332,8 +1548,7 @@ public partial class MainWindow : Window
         try
         {
             var image = ApplyDesktopWallpaper(dialog.FileName);
-            File.WriteAllText(_settingsFile, System.Text.Json.JsonSerializer.Serialize(
-                new AppearanceSettings(0, 0, _wallpaperPath)));
+            SaveAppearanceSettings();
 
             string resolution = image.PixelWidth >= 3840 && image.PixelHeight >= 2160 ? "4K" : "обычное разрешение";
             WallpaperStatus.Text = "Фон рабочего стола Windows изменён: " + Path.GetFileName(dialog.FileName) +
@@ -1506,6 +1721,6 @@ public partial class MainWindow : Window
     private static bool SetDesktopWallpaper(string path) =>
         SystemParametersInfo(20, 0, path, 0x01 | 0x02);
 
-    private sealed record AppearanceSettings(int Theme,int Effect,string? WallpaperPath = null);
+    private sealed record AppearanceSettings(int Theme, int Effect, string? WallpaperPath = null, string? AnimatedScene = null);
     private sealed record ProcessInfo(int Id, string Name, long Memory, string WindowTitle);
 }
