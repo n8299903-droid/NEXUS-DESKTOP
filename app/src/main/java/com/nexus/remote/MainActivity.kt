@@ -1,6 +1,9 @@
 package com.nexus.remote
 
 import android.os.Bundle
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.graphics.Color
 import android.view.Gravity
 import android.view.View
@@ -8,7 +11,9 @@ import android.widget.*
 import androidx.appcompat.app.AlertDialog
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import com.journeyapps.barcodescanner.CaptureActivity
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import okhttp3.OkHttpClient
@@ -21,7 +26,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val client = OkHttpClient()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
@@ -31,6 +36,7 @@ class MainActivity : ComponentActivity() {
     private var baseUrl = ""
     private var token = ""
     private lateinit var scanLauncher: androidx.activity.result.ActivityResultLauncher<ScanOptions>
+    private lateinit var cameraPermissionLauncher: androidx.activity.result.ActivityResultLauncher<String>
     private val prefs by lazy {
         val key = MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
         EncryptedSharedPreferences.create(this, "nexus_secure", key,
@@ -45,6 +51,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        cameraPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) launchQrScanner()
+            else status.text = "Для сканирования QR нужен доступ к камере. Разреши его в настройках приложения."
+        }
         scanLauncher = registerForActivityResult(ScanContract()) { result ->
             try {
                 val contents = result.contents
@@ -94,11 +104,24 @@ class MainActivity : ComponentActivity() {
 
     private fun scanQr() {
         try {
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                launchQrScanner()
+            } else {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+        } catch (e: Exception) {
+            status.text = "Не удалось запросить доступ к камере: " + (e.message ?: "ошибка разрешения")
+        }
+    }
+
+    private fun launchQrScanner() {
+        try {
             val options = ScanOptions().apply {
                 setDesiredBarcodeFormats(ScanOptions.QR_CODE)
                 setPrompt("Отсканируй QR-код в NEXUS DESKTOP")
                 setBeepEnabled(false)
-                setOrientationLocked(false)
+                setOrientationLocked(true)
+                setCaptureActivity(CaptureActivity::class.java)
             }
             scanLauncher.launch(options)
         } catch (e: Exception) {
@@ -107,20 +130,45 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleScannedQr(raw: String) {
-        val scanned = raw.trim()
-        val candidate = try {
-            if (scanned.startsWith("http://") || scanned.startsWith("https://")) scanned
-            else {
-                val obj = JSONObject(scanned)
-                obj.optString("url", obj.optString("address", obj.optString("host", "")))
-            }
-        } catch (_: Exception) { "" }
-        if (!candidate.startsWith("http://") && !candidate.startsWith("https://")) {
-            status.text = "QR не содержит адрес NEXUS DESKTOP. Открой QR в панели администратора на ПК."
+        val normalized = parseServerUrl(raw)
+        if (normalized == null) {
+            status.text = "QR не содержит корректный адрес NEXUS DESKTOP. Открой QR в панели администратора на ПК."
             return
         }
-        baseUrl = candidate.trimEnd('/')
+        baseUrl = normalized
         if (token.isNotBlank()) checkSavedPairing() else askPin()
+    }
+
+    private fun parseServerUrl(raw: String): String? {
+        val scanned = raw.trim()
+        if (scanned.isBlank()) return null
+
+        val candidate = try {
+            if (scanned.startsWith("{")) {
+                val obj = JSONObject(scanned)
+                sequenceOf("url", "address", "host")
+                    .map { obj.optString(it, "") }
+                    .firstOrNull { it.isNotBlank() } ?: ""
+            } else scanned
+        } catch (_: Exception) {
+            ""
+        }
+
+        if (candidate.isBlank()) return null
+        val withScheme = if (candidate.contains("://")) candidate else "http://$candidate"
+        return try {
+            val parsed = Uri.parse(withScheme)
+            if (!parsed.scheme.equals("http", true) || parsed.host.isNullOrBlank()) return null
+            val builder = parsed.buildUpon()
+                .scheme("http")
+                .encodedPath("")
+                .clearQuery()
+                .fragment(null)
+            if (parsed.port == -1) builder.port(47821)
+            builder.build().toString().trimEnd('/')
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun askPin() {
