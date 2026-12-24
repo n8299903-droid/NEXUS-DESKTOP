@@ -105,7 +105,12 @@
        <TextBlock Text="Установи NEXUS REMOTE на Android, отсканируй этот QR и введи PIN один раз. После этого телефон запомнит подключение. Оба устройства должны быть в одной Wi-Fi сети." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,14"/>
        <TextBlock Text="Адрес компьютера для подключения Android-приложения" Foreground="#BFB6D0"/><TextBlock x:Name="RemoteAddress" Text="Определяется…" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,12"/>
        <TextBlock Text="PIN первого подключения" Foreground="#BFB6D0"/><TextBlock x:Name="RemotePin" Text="••••••" FontSize="28" FontWeight="Bold" Foreground="#B69AFF" Margin="0,4,0,12"/>
-       <WrapPanel><Button Content="Показать QR-код" HorizontalAlignment="Left" Click="ShowQr_Click" Background="#7453C6" Margin="0,0,8,0"/><Button Content="Отозвать привязку телефона" HorizontalAlignment="Left" Click="RevokeRemotePairing_Click" Background="#633B55"/></WrapPanel>
+       <WrapPanel>
+        <Button Content="Показать / обновить QR" Click="ShowQr_Click" Background="#7453C6" Margin="0,0,8,8"/>
+        <Button Content="Копировать PIN" Click="CopyRemotePin_Click" Margin="0,0,8,8"/>
+        <Button Content="Копировать адрес" Click="CopyRemoteAddress_Click" Margin="0,0,8,8"/>
+        <Button Content="Новый PIN / отвязать" Click="RevokeRemotePairing_Click" Background="#633B55" Margin="0,0,8,8"/>
+       </WrapPanel>
        <Image x:Name="RemoteQrImage" Width="220" Height="220" Stretch="Uniform" Visibility="Collapsed" Margin="0,16,0,0"/>
        <TextBlock x:Name="RemoteStatus" Text="Пульт запускается…" Foreground="#AFA5C5" TextWrapping="Wrap" Margin="0,14,0,0"/>
        <TextBlock Text="Не открывай порт роутера в интернет. Для доступа из другой сети позже настроим безопасное подключение через Tailscale." Foreground="#777087" FontSize="11" TextWrapping="Wrap" Margin="0,16,0,0"/>
@@ -131,7 +136,7 @@
         <StackPanel>
          <TextBlock Text="КЛЮЧЕВОЕ СЛОВО" Foreground="#C5A8FF" FontSize="10" FontWeight="Bold"/>
          <TextBlock Text="«Джарвис»" FontSize="25" FontWeight="SemiBold" Margin="0,5,0,4"/>
-         <TextBlock Text="Скажи «Джарвис» или «Jarvis», затем команду по-русски или по-английски: «Открой Steam» / “Open Steam”. Джарвис будет отвечать голосом, если в Windows установлен голосовой движок." Foreground="#928AA2" TextWrapping="Wrap"/>
+         <TextBlock Text="Скажи «Jarvis» или «Джарвис», затем команду: «открой MAX», «открой Roblox», «открой Spide» или «открой NEXUS Desktop»." Foreground="#928AA2" TextWrapping="Wrap"/>
         </StackPanel>
        </Border>
        <WrapPanel Margin="0,0,0,12">
@@ -154,31 +159,54 @@
      </Border>
     </StackPanel>
     <StackPanel x:Name="SettingsPage" Visibility="Collapsed">
-      <Border Background="#D9171426" CornerRadius="18" Padding="24">
+      <Border Background="#D9171426" CornerRadius="18" Padding="24" Margin="0,0,0,16">
        <StackPanel>
-        <TextBlock Text="ОБОИ WINDOWS" Foreground="#B69AFF" FontSize="10" FontWeight="Bold"/>
-        <TextBlock Text="Поставь свою картинку на рабочий стол" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5"/>
-        <TextBlock Text="Выбери JPG, PNG или BMP с компьютера. NEXUS сразу применит изображение как настоящий фон Windows. Не нужны Lively, браузерные заставки или дополнительные программы." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,18"/>
-        <Border Background="#211B32" BorderBrush="#4B3A67" BorderThickness="1" CornerRadius="14" Padding="18">
-         <StackPanel>
-          <TextBlock Text="ТВОЁ ИЗОБРАЖЕНИЕ" Foreground="#C5A8FF" FontWeight="SemiBold" FontSize="11"/>
-          <TextBlock Text="Никаких встроенных фальшивых превью: меняется именно рабочий стол Windows." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,7,0,14"/>
-          <WrapPanel>
-           <Button Content="Выбрать обои на компьютере…" Click="ChooseWallpaper_Click" Background="#7453C6" Margin="0,0,8,8"/>
-           <Button Content="Открыть настройки фона Windows" Click="OpenWindowsWallpaperSettings_Click" Margin="0,0,8,8"/>
-          </WrapPanel>
-          <TextBlock x:Name="WallpaperStatus" Text="Пока обои не выбраны." Foreground="#D8D0E8" TextWrapping="Wrap" Margin="0,8,0,0"/>
-         </StackPanel>
-        </Border>
-        <TextBlock Text="Важно: NEXUS применяет статичное изображение средствами самой Windows. Видео и анимированные обои без стороннего движка Windows штатно не поддерживает." Foreground="#928AA2" FontSize="11" TextWrapping="Wrap" Margin="0,16,0,0"/>
+        <TextBlock Text="NEXUS DESKTOP · WALLPAPER STUDIO" Foreground="#B69AFF" FontSize="10" FontWeight="Bold"/>
+        <TextBlock Text="Обои и анимации" FontSize="24" FontWeight="SemiBold" Margin="0,7,0,5"/>
+        <TextBlock Text="Готовые 4K-фоны создаются прямо на компьютере и устанавливаются как настоящие обои Windows. Одновременно в самом NEXUS работают анимированные световые ленты и эффекты." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,18"/>
+
+        <TextBlock Text="ЦВЕТОВАЯ ТЕМА NEXUS" Foreground="#C5A8FF" FontWeight="SemiBold" Margin="0,0,0,7"/>
+        <ComboBox x:Name="ThemeCombo" SelectedIndex="0" Margin="0,0,0,18" Padding="9">
+         <ComboBoxItem Content="Аметист"/>
+         <ComboBoxItem Content="Океан"/>
+         <ComboBoxItem Content="Изумруд"/>
+         <ComboBoxItem Content="Закат"/>
+        </ComboBox>
+
+        <TextBlock Text="ЖИВЫЕ ЭФФЕКТЫ В ОКНЕ NEXUS · НАЖМИ НА ПРЕВЬЮ" Foreground="#C5A8FF" FontWeight="SemiBold" Margin="0,0,0,8"/>
+        <UniformGrid x:Name="EffectPreviewGrid" Columns="4" Margin="0,0,0,18"/>
+        <ComboBox x:Name="EffectCombo" SelectedIndex="1" Visibility="Collapsed">
+         <ComboBoxItem Content="Только фон"/>
+         <ComboBoxItem Content="Снег"/>
+         <ComboBoxItem Content="Дождь"/>
+         <ComboBoxItem Content="Листья"/>
+         <ComboBoxItem Content="Без частиц"/>
+        </ComboBox>
        </StackPanel>
       </Border>
-      <StackPanel Visibility="Collapsed">
-       <ComboBox x:Name="ThemeCombo" SelectedIndex="0"><ComboBoxItem Content="Аметист"/></ComboBox>
-       <UniformGrid x:Name="EffectPreviewGrid"/>
-       <ComboBox x:Name="EffectCombo" SelectedIndex="0"><ComboBoxItem Content="Только фон"/></ComboBox>
-       <TextBlock x:Name="AppearanceStatus"/>
-      </StackPanel>
+
+      <Border Background="#D9171426" CornerRadius="18" Padding="22" Margin="0,0,0,16">
+       <StackPanel>
+        <TextBlock Text="ГОТОВЫЕ ОБОИ WINDOWS · 4K" Foreground="#B69AFF" FontSize="10" FontWeight="Bold"/>
+        <TextBlock Text="Выбери стиль — фон рабочего стола изменится" FontSize="20" FontWeight="SemiBold" Margin="0,7,0,5"/>
+        <TextBlock Text="Каждый фон генерируется локально в 3840×2160. Никаких внешних приложений, загрузок или подписок." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,14"/>
+        <UniformGrid Columns="3" Rows="2" Margin="0,0,0,12">
+         <Button Content="✦  AURORA" Tag="aurora" Click="ApplyBuiltInWallpaper_Click" Margin="0,0,8,8" Background="#245A69" MinHeight="52"/>
+         <Button Content="〰  OCEAN" Tag="ocean" Click="ApplyBuiltInWallpaper_Click" Margin="0,0,8,8" Background="#174D70" MinHeight="52"/>
+         <Button Content="⌁  NEON CITY" Tag="neon" Click="ApplyBuiltInWallpaper_Click" Margin="0,0,0,8" Background="#49376E" MinHeight="52"/>
+         <Button Content="✧  DEEP SPACE" Tag="space" Click="ApplyBuiltInWallpaper_Click" Margin="0,0,8,0" Background="#30265D" MinHeight="52"/>
+         <Button Content="☼  SUNSET" Tag="sunset" Click="ApplyBuiltInWallpaper_Click" Margin="0,0,8,0" Background="#80523F" MinHeight="52"/>
+         <Button Content="◇  PRISM" Tag="prism" Click="ApplyBuiltInWallpaper_Click" Background="#31566B" MinHeight="52"/>
+        </UniformGrid>
+        <WrapPanel Margin="0,0,0,8">
+         <Button Content="Выбрать своё изображение…" Click="ChooseWallpaper_Click" Background="#7453C6" Margin="0,0,8,8"/>
+         <Button Content="Открыть настройки фона Windows" Click="OpenWindowsWallpaperSettings_Click" Margin="0,0,8,8"/>
+         <Button Content="Сохранить оформление" Click="SaveAppearance_Click" Margin="0,0,8,8"/>
+        </WrapPanel>
+        <TextBlock x:Name="WallpaperStatus" Text="Выбери один из готовых 4K-фонов или своё изображение." Foreground="#D8D0E8" TextWrapping="Wrap" Margin="0,6,0,0"/>
+        <TextBlock x:Name="AppearanceStatus" Text="Анимации NEXUS и обои Windows настраиваются отдельно." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,8,0,0"/>
+       </StackPanel>
+      </Border>
      </StackPanel>
      </Grid></ScrollViewer>
   </Grid>
