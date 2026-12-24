@@ -193,7 +193,7 @@ public partial class MainWindow : Window
 
     private void ShowPage(string title, string subtitle, StackPanel page)
     {
-        OverviewPage.Visibility = MonitorPage.Visibility = MaintenancePage.Visibility = StartupPage.Visibility = ProcessesPage.Visibility = NotesPage.Visibility = MusicPage.Visibility = RemotePage.Visibility = VoicePage.Visibility = SettingsPage.Visibility = Visibility.Collapsed;
+        OverviewPage.Visibility = MonitorPage.Visibility = MaintenancePage.Visibility = SecurityPage.Visibility = StartupPage.Visibility = ProcessesPage.Visibility = NotesPage.Visibility = MusicPage.Visibility = RemotePage.Visibility = VoicePage.Visibility = SettingsPage.Visibility = Visibility.Collapsed;
         page.Opacity = 0;
         page.Visibility = Visibility.Visible;
         PageTitle.Text = title;
@@ -201,11 +201,12 @@ public partial class MainWindow : Window
         var active = page == OverviewPage ? NavOverviewButton :
                      page == MonitorPage ? NavMonitorButton :
                      page == MaintenancePage ? NavMaintenanceButton :
+                     page == SecurityPage ? NavSecurityButton :
                      page == StartupPage ? NavStartupButton :
                      page == ProcessesPage ? NavProcessesButton :
                      page == NotesPage ? NavNotesButton :
                      page == MusicPage ? NavMusicButton : page == VoicePage ? NavVoiceButton : page == SettingsPage ? NavSettingsButton : NavRemoteButton;
-        foreach (var button in new[] { NavOverviewButton, NavMonitorButton, NavMaintenanceButton, NavStartupButton, NavProcessesButton, NavNotesButton, NavMusicButton, NavRemoteButton, NavVoiceButton, NavSettingsButton })
+        foreach (var button in new[] { NavOverviewButton, NavMonitorButton, NavMaintenanceButton, NavSecurityButton, NavStartupButton, NavProcessesButton, NavNotesButton, NavMusicButton, NavRemoteButton, NavVoiceButton, NavSettingsButton })
         {
             button.Background = button == active ? new SolidColorBrush(Color.FromRgb(58, 43, 82)) : Brushes.Transparent;
             button.Foreground = button == active ? Brushes.White : new SolidColorBrush(Color.FromRgb(205, 197, 220));
@@ -215,6 +216,11 @@ public partial class MainWindow : Window
     private void NavOverview(object s, RoutedEventArgs e) => ShowPage("Добро пожаловать домой", "Всё важное о твоём компьютере — в одном месте.", OverviewPage);
     private void NavMonitor(object s, RoutedEventArgs e) => ShowPage("Мониторинг системы", "Наблюдай за нагрузкой в реальном времени.", MonitorPage);
     private void NavMaintenance(object s, RoutedEventArgs e) => ShowPage("Обслуживание Windows", "Аккуратная очистка без опасных твиков.", MaintenancePage);
+    private void NavSecurity(object s, RoutedEventArgs e)
+    {
+        ShowPage("NEXUS Security", "Состояние Microsoft Defender, брандмауэра и системная защита.", SecurityPage);
+        _ = RefreshSecurityAsync();
+    }
     private void NavStartup(object s, RoutedEventArgs e) { ShowPage("Автозагрузка", "Контролируй приложения, запускающиеся вместе с Windows.", StartupPage); LoadStartup(); }
     private void NavProcesses(object s, RoutedEventArgs e) { ShowPage("Процессы", "Смотри, что сейчас работает на компьютере.", ProcessesPage); LoadProcesses(); }
     private void NavNotes(object s, RoutedEventArgs e) => ShowPage("Заметки и задачи", "Твои записи хранятся локально.", NotesPage);
@@ -1288,6 +1294,132 @@ public partial class MainWindow : Window
             BuildAnimatedWallpaper(_activeAnimatedScene);
     }
 
+    private async void RefreshSecurity_Click(object sender, RoutedEventArgs e) => await RefreshSecurityAsync();
+
+    private async Task RefreshSecurityAsync()
+    {
+        SecurityStatusText.Text = "Получаю состояние Microsoft Defender и брандмауэра Windows…";
+        try
+        {
+            string script = "$d = Get-MpComputerStatus -ErrorAction Stop; $f = @(Get-NetFirewallProfile -ErrorAction Stop | Select-Object Name, Enabled); " +
+                "$o = [pscustomobject]@{ Defender = [pscustomobject]@{ AntivirusEnabled=$d.AntivirusEnabled; RealTimeProtectionEnabled=$d.RealTimeProtectionEnabled; AMServiceEnabled=$d.AMServiceEnabled; AntivirusSignatureLastUpdated=$d.AntivirusSignatureLastUpdated; QuickScanAge=$d.QuickScanAge; FullScanAge=$d.FullScanAge }; Firewall=$f }; " +
+                "$o | ConvertTo-Json -Depth 5 -Compress";
+            string output = await RunPowerShellCaptureAsync(script);
+            using var json = System.Text.Json.JsonDocument.Parse(output);
+            var root = json.RootElement;
+            var defender = root.GetProperty("Defender");
+            bool av = defender.GetProperty("AntivirusEnabled").GetBoolean();
+            bool realtime = defender.GetProperty("RealTimeProtectionEnabled").GetBoolean();
+            bool service = defender.GetProperty("AMServiceEnabled").GetBoolean();
+            string updated = defender.GetProperty("AntivirusSignatureLastUpdated").ToString();
+            string quickAge = defender.GetProperty("QuickScanAge").ToString();
+            string fullAge = defender.GetProperty("FullScanAge").ToString();
+            DefenderDetailsText.Text = $"Microsoft Defender: {(av ? "включён" : "выключен")}\nЗащита в реальном времени: {(realtime ? "включена" : "выключена")}\nСлужба антивируса: {(service ? "работает" : "не активна")}\nПоследнее обновление баз: {updated}\nДавность быстрой проверки (дни): {quickAge}\nДавность полной проверки (дни): {fullAge}";
+            var firewall = root.GetProperty("Firewall");
+            var firewallLines = new List<string>();
+            foreach (var profile in firewall.EnumerateArray())
+            {
+                string name = profile.GetProperty("Name").GetString() ?? "Профиль";
+                bool enabled = profile.GetProperty("Enabled").GetBoolean();
+                firewallLines.Add($"{name}: {(enabled ? "включён" : "выключен")}");
+            }
+            FirewallDetailsText.Text = "Брандмауэр Windows:\n" + string.Join("\n", firewallLines);
+            SecurityStatusText.Text = av && realtime && service
+                ? "Основная защита Microsoft Defender активна. Проверь актуальность баз и дату последнего сканирования."
+                : "Обнаружено отключённое состояние защиты. Открой Безопасность Windows и проверь параметры.";
+        }
+        catch (Exception ex)
+        {
+            SecurityStatusText.Text = "Не удалось прочитать состояние Defender: " + ex.Message;
+            DefenderDetailsText.Text = "Проверь, что Microsoft Defender доступен в этой версии Windows и не отключён сторонним антивирусом.";
+            FirewallDetailsText.Text = "Состояние брандмауэра не удалось получить.";
+        }
+    }
+
+    private static async Task<string> RunPowerShellCaptureAsync(string script)
+    {
+        var start = new ProcessStartInfo
+        {
+            FileName = "powershell.exe",
+            Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command " + QuotePowerShell(script),
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("Не удалось запустить PowerShell.");
+        Task<string> stdout = process.StandardOutput.ReadToEndAsync();
+        Task<string> stderr = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        string output = await stdout;
+        string error = await stderr;
+        if (process.ExitCode != 0) throw new InvalidOperationException(string.IsNullOrWhiteSpace(error) ? "PowerShell завершился с ошибкой." : error.Trim());
+        if (string.IsNullOrWhiteSpace(output)) throw new InvalidOperationException("Windows не вернула сведения о защите.");
+        return output.Trim();
+    }
+
+    private static string QuotePowerShell(string script) => "'" + script.Replace("'", "''") + "'";
+
+    private void RunElevatedDefenderCommand(string command, string description)
+    {
+        try
+        {
+            var start = new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command " + QuotePowerShell(command),
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden
+            };
+            Process.Start(start);
+            ScanStatusText.Text = description + " Команда передана Microsoft Defender; сканирование/обновление может продолжаться в фоне.";
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            ScanStatusText.Text = "Действие отменено: подтверждение Windows не было выдано.";
+        }
+        catch (Exception ex)
+        {
+            ScanStatusText.Text = "Не удалось запустить действие Defender: " + ex.Message;
+        }
+    }
+
+    private void UpdateDefender_Click(object sender, RoutedEventArgs e)
+    {
+        RunElevatedDefenderCommand("Update-MpSignature -ErrorAction Stop", "Обновление антивирусных баз запрошено.");
+    }
+
+    private void QuickDefenderScan_Click(object sender, RoutedEventArgs e)
+    {
+        RunElevatedDefenderCommand("Start-MpScan -ScanType QuickScan -ErrorAction Stop", "Быстрая проверка запущена.");
+    }
+
+    private void FullDefenderScan_Click(object sender, RoutedEventArgs e)
+    {
+        var answer = MessageBox.Show(this, "Полная проверка может занять много времени и нагрузить компьютер. Запустить её?", "NEXUS Security", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return;
+        RunElevatedDefenderCommand("Start-MpScan -ScanType FullScan -ErrorAction Stop", "Полная проверка запрошена.");
+    }
+
+    private void OpenWindowsSecurity_Click(object sender, RoutedEventArgs e) => OpenSystemTarget("windowsdefender:", "Безопасность Windows");
+    private void OpenWindowsUpdate_Click(object sender, RoutedEventArgs e) => OpenSystemTarget("ms-settings:windowsupdate", "Центр обновления Windows");
+    private void OpenStorageSettings_Click(object sender, RoutedEventArgs e) => OpenSystemTarget("ms-settings:storagesense", "Параметры хранилища");
+    private void OpenTaskManager_Click(object sender, RoutedEventArgs e) => OpenSystemTarget("taskmgr.exe", "Диспетчер задач");
+    private void OpenDeviceManager_Click(object sender, RoutedEventArgs e) => OpenSystemTarget("devmgmt.msc", "Диспетчер устройств");
+
+    private void OpenSystemTarget(string target, string title)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Не удалось открыть " + title + ": " + ex.Message, "NEXUS", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private async void NetworkDiagnostics_Click(object sender, RoutedEventArgs e)
     {
         NetworkDiagnosticsResult.Text = "Проверяю DNS и доступность интернета…";
@@ -1718,8 +1850,29 @@ public partial class MainWindow : Window
     [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
     private static extern bool SystemParametersInfo(uint action, uint parameter, string value, uint flags);
 
-    private static bool SetDesktopWallpaper(string path) =>
-        SystemParametersInfo(20, 0, path, 0x01 | 0x02);
+    private static bool SetDesktopWallpaper(string path)
+    {
+        string fullPath = Path.GetFullPath(path);
+        try
+        {
+            using var desktop = Registry.CurrentUser.CreateSubKey(@"Control Panel\\Desktop");
+            desktop?.SetValue("Wallpaper", fullPath, RegistryValueKind.String);
+            desktop?.SetValue("WallpaperStyle", "10", RegistryValueKind.String);
+            desktop?.SetValue("TileWallpaper", "0", RegistryValueKind.String);
+        }
+        catch { }
+
+        bool applied = SystemParametersInfo(20, 0, fullPath, 0x01 | 0x02);
+        if (!applied) return false;
+
+        try
+        {
+            using var desktop = Registry.CurrentUser.OpenSubKey(@"Control Panel\\Desktop");
+            string? configured = desktop?.GetValue("Wallpaper") as string;
+            return string.Equals(configured, fullPath, StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return applied; }
+    }
 
     private sealed record AppearanceSettings(int Theme, int Effect, string? WallpaperPath = null, string? AnimatedScene = null);
     private sealed record ProcessInfo(int Id, string Name, long Memory, string WindowTitle);
