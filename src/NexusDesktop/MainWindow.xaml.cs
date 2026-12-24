@@ -963,12 +963,33 @@ public partial class MainWindow : Window
             }
             else WallpaperStatus.Text = "Видео не найдено. Выбери файл заново.";
         }
-        else if (_wallpaperPath.StartsWith("motion:", StringComparison.OrdinalIgnoreCase) || _wallpaperPath.StartsWith("preset:", StringComparison.OrdinalIgnoreCase))
+        else if (_wallpaperPath.StartsWith("preset:", StringComparison.OrdinalIgnoreCase))
         {
-            string style = _wallpaperPath.StartsWith("motion:", StringComparison.OrdinalIgnoreCase) ? _wallpaperPath["motion:".Length..] : "liquid";
+            string style = _wallpaperPath["preset:".Length..];
+            string htmlPath = Path.Combine(AppContext.BaseDirectory, "Wallpapers", style + ".html");
+            WallpaperCanvas.Children.Clear();
+            WallpaperCanvas.Visibility = Visibility.Collapsed;
+            RootLayout.Background = new SolidColorBrush(Color.FromRgb(7, 8, 18));
+            if (File.Exists(htmlPath))
+            {
+                if (!string.Equals(_lastAppliedVideoWallpaper, htmlPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (TryApplyLivelyVideoWallpaper(htmlPath, out string message))
+                    {
+                        _lastAppliedVideoWallpaper = htmlPath;
+                        WallpaperStatus.Text = message;
+                    }
+                    else WallpaperStatus.Text = message;
+                }
+            }
+            else WallpaperStatus.Text = "Файл анимированных обоев не найден в папке Wallpapers.";
+        }
+        else if (_wallpaperPath.StartsWith("motion:", StringComparison.OrdinalIgnoreCase))
+        {
+            string style = _wallpaperPath["motion:".Length..];
             RootLayout.Background = new SolidColorBrush(Color.FromRgb(7, 8, 18));
             BuildAnimatedWallpaper(style);
-            if (WallpaperStatus != null) WallpaperStatus.Text = "Анимированные обои " + style.ToUpperInvariant() + " · векторный рендер под разрешение экрана, включая 4K.";
+            if (WallpaperStatus != null) WallpaperStatus.Text = "Анимация внутри NEXUS " + style.ToUpperInvariant() + " · 4K-ready.";
         }
         else if (!string.IsNullOrWhiteSpace(_wallpaperPath) && File.Exists(_wallpaperPath))
         {
@@ -1104,9 +1125,11 @@ public partial class MainWindow : Window
     private void ApplyPresetWallpaper_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button button || button.Tag is not string preset) return;
-        _wallpaperPath = "motion:" + preset;
+        _wallpaperPath = "preset:" + preset;
+        _lastAppliedVideoWallpaper = "";
         ApplyAppearance();
-        AppearanceStatus.Text = "Анимированный фон включён. Нажми «Применить и сохранить», чтобы закрепить выбор.";
+        File.WriteAllText(_settingsFile, System.Text.Json.JsonSerializer.Serialize(new AppearanceSettings(ThemeCombo.SelectedIndex, EffectCombo.SelectedIndex, _wallpaperPath)));
+        AppearanceStatus.Text = "Анимированные обои отправлены в Lively и сохранены. Сцена масштабируется под разрешение монитора.";
     }
 
     private void BuildEffectPreviews()
@@ -1154,6 +1177,7 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) != true) return;
         try
         {
+            CloseLivelyVideoWallpaper();
             var image = new BitmapImage(new Uri(dialog.FileName)); _wallpaperPath = dialog.FileName; SetDesktopWallpaper(dialog.FileName);
             WallpaperStatus.Text = $"Выбрано: {Path.GetFileName(_wallpaperPath)} · {image.PixelWidth}×{image.PixelHeight}" + (image.PixelWidth >= 3840 && image.PixelHeight >= 2160 ? " · 4K" : " · ниже 4K, но использовать можно");
             ApplyAppearance();
@@ -1215,24 +1239,27 @@ public partial class MainWindow : Window
 
     private void OpenLivelyDownload_Click(object sender, RoutedEventArgs e)
     {
-        Process.Start(new ProcessStartInfo("https://www.rocksdanister.com/lively/") { UseShellExecute = true });
+        Process.Start(new ProcessStartInfo("https://livelywallpaper.net") { UseShellExecute = true });
+    }
+
+    private void CloseLivelyVideoWallpaper()
+    {
+        if (_lastAppliedVideoWallpaper.Length == 0 || FindLivelyExecutable() is not string lively) return;
+        try
+        {
+            var start = new ProcessStartInfo(lively) { UseShellExecute = false, CreateNoWindow = true };
+            start.ArgumentList.Add("closewp");
+            start.ArgumentList.Add("--monitor");
+            start.ArgumentList.Add("-1");
+            Process.Start(start);
+        }
+        catch { }
+        _lastAppliedVideoWallpaper = "";
     }
 
     private void ClearWallpaper_Click(object sender, RoutedEventArgs e)
     {
-        if (_lastAppliedVideoWallpaper.Length > 0 && FindLivelyExecutable() is string lively)
-        {
-            try
-            {
-                var start = new ProcessStartInfo(lively) { UseShellExecute = false, CreateNoWindow = true };
-                start.ArgumentList.Add("closewp");
-                start.ArgumentList.Add("--monitor");
-                start.ArgumentList.Add("-1");
-                Process.Start(start);
-            }
-            catch { }
-        }
-        _lastAppliedVideoWallpaper = "";
+        CloseLivelyVideoWallpaper();
         _wallpaperPath = "";
         WallpaperStatus.Text = "Обои отключены.";
         ApplyAppearance();
