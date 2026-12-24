@@ -60,19 +60,24 @@ public partial class MainWindow : Window
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        EnsureDesktopShortcut(); RefreshSystem(); LoadNotes(); LoadRemoteApps();
-        LoadAppearance(); InitializeParticles(); BuildEffectPreviews();
+        EnsureDesktopShortcut();
+        RefreshSystem();
+        LoadRemoteApps();
+        DisableAutoStart();
+        LoadAppearance();
+
         try
         {
             _remote = new RemoteControlServer(_remoteAppsFile, Path.Combine(_dataDir, "remote-token.dpapi"), message => Dispatcher.Invoke(() => RemoteStatus.Text = message));
             _remote.Start();
-            RemoteAddress.Text = $"http://{_remote.LocalAddress}:{RemoteControlServer.Port}";
+            RemoteAddress.Text = "http://" + _remote.LocalAddress + ":" + RemoteControlServer.Port;
             RemotePin.Text = _remote.PairingCode;
-            RemoteStatus.Text = "Пульт запущен. Телефон и ПК должны быть в одной Wi-Fi сети.";
+            RemoteStatus.Text = _remote.LocalAddress == "IP не найден"
+                ? "Пульт запущен, но не найден адрес локальной сети. Подключи ПК и телефон к одной сети."
+                : "Пульт запущен. Подключи телефон к той же Wi-Fi сети.";
         }
-        catch (Exception ex) { RemoteStatus.Text = "Удалённый пульт не запущен: " + ex.Message; }
-        ConfigureAutoStart();
-        InitializeTrayIcon();
+        catch (Exception ex) { RemoteStatus.Text = "Пульт не запущен: " + ex.Message; }
+
         LoadAvailableVoices();
         await StartVoiceAssistantAsync();
     }
@@ -81,23 +86,20 @@ public partial class MainWindow : Window
         _voiceAssistant?.Dispose();
         _voiceSpeaker?.Dispose();
         _remote?.Dispose();
-        _trayIcon?.Dispose();
         _effectsTimer.Stop();
         base.OnClosed(e);
     }
 
-    private void ConfigureAutoStart()
+    private void DisableAutoStart()
     {
         try
         {
-            string? executable = Environment.ProcessPath;
-            if (string.IsNullOrWhiteSpace(executable) || !File.Exists(executable)) return;
-            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
-            key?.SetValue("NEXUS DESKTOP", $"\"{executable}\"");
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
+            key?.DeleteValue("NEXUS DESKTOP", throwOnMissingValue: false);
         }
         catch (Exception ex)
         {
-            StatusText.Text = "Не удалось включить автозапуск: " + ex.Message;
+            StatusText.Text = "Не удалось отключить старую запись автозапуска NEXUS: " + ex.Message;
         }
     }
 
@@ -126,10 +128,7 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (_allowExit) return;
-        e.Cancel = true;
-        Hide();
-        _trayIcon?.ShowBalloonTip(1800, "NEXUS DESKTOP", "Приложение продолжает работать в фоне.", System.Windows.Forms.ToolTipIcon.Info);
+        e.Cancel = false;
     }
     private void Refresh_Click(object sender, RoutedEventArgs e) { RefreshSystem(); StatusText.Text = "Данные обновлены"; }
     private void RefreshSystem()
@@ -199,7 +198,7 @@ public partial class MainWindow : Window
     private void NavProcesses(object s, RoutedEventArgs e) { ShowPage("Процессы", "Смотри, что сейчас работает на компьютере.", ProcessesPage); LoadProcesses(); }
     private void NavNotes(object s, RoutedEventArgs e) => ShowPage("Заметки и задачи", "Твои записи хранятся локально.", NotesPage);
     private void NavMusic(object s, RoutedEventArgs e) => ShowPage("Spide", "Поиск и управление установленным приложением Spide.", MusicPage);
-    private void NavSettings(object s, RoutedEventArgs e) => ShowPage("Оформление", "Цвета и анимированные эффекты интерфейса.", SettingsPage);
+    private void NavSettings(object s, RoutedEventArgs e) => ShowPage("Обои Windows", "Выбери своё изображение — оно станет фоном рабочего стола.", SettingsPage);
     private void NavVoice(object s, RoutedEventArgs e) => ShowPage("Голосовой помощник", "Локальное распознавание русской речи без облачных сервисов.", VoicePage);
     private void NavRemote(object s, RoutedEventArgs e) { ShowPage("Панель администратора", "Настрой приложения и подключи телефон через QR-код.", RemotePage); LoadRemoteApps(); }
 
@@ -211,12 +210,12 @@ public partial class MainWindow : Window
         VoiceStartButton.IsEnabled = false;
         VoiceProgressBar.Visibility = Visibility.Visible;
         VoiceProgressBar.Value = 0;
-        VoiceProgressText.Text = "Проверка русской и английской моделей…";
+        VoiceProgressText.Text = "Проверка русской модели…";
         try
         {
             if (!VoiceAssistantService.IsModelInstalled)
             {
-                VoiceStatus.Text = "Загружаю русскую и английскую модели распознавания. Это нужно сделать один раз; общий размер загрузки может быть около 100 МБ.";
+                VoiceStatus.Text = "Загружаю русскую модель распознавания. Это нужно сделать один раз.";
                 var progress = new Progress<int>(value =>
                 {
                     VoiceProgressBar.Value = value;
@@ -233,13 +232,13 @@ public partial class MainWindow : Window
             {
                 SystemSounds.Asterisk.Play();
                 VoiceStatus.Text = "Джарвис активирован. Говори команду.";
-                SpeakVoiceResponse("Слушаю команду", "I am listening");
+                SpeakVoiceResponse("Слушаю команду", "");
             });
             _voiceAssistant.CommandReceived += command => Dispatcher.InvokeAsync(() => ExecuteVoiceCommand(command));
             _voiceAssistant.Start();
             VoiceStopButton.IsEnabled = true;
-            VoiceStatus.Text = "Слушаю. Скажи «Джарвис» или «Jarvis».";
-            VoiceProgressText.Text = "Обе модели установлены локально. Интернет больше не нужен.";
+            VoiceStatus.Text = "Слушаю русскую речь. Скажи «Джарвис», затем команду.";
+            VoiceProgressText.Text = "Русская модель готова. Распознавание выполняется локально.";
         }
         catch (Exception ex)
         {
@@ -334,22 +333,22 @@ public partial class MainWindow : Window
             _voiceSpeaker ??= new SpeechSynthesizer();
             VoiceVoiceCombo.Items.Clear();
             var voices = _voiceSpeaker.GetInstalledVoices()
-                .Where(v => v.Enabled)
+                .Where(v => v.Enabled && v.VoiceInfo.Culture.Name.StartsWith("ru", StringComparison.OrdinalIgnoreCase))
                 .Select(v => v.VoiceInfo)
-                .OrderByDescending(v => v.Culture.Name.StartsWith("ru", StringComparison.OrdinalIgnoreCase))
-                .ThenBy(v => v.Name)
+                .OrderBy(v => v.Name)
                 .ToList();
+
             foreach (var voice in voices)
-                VoiceVoiceCombo.Items.Add(new ComboBoxItem { Content = $"{voice.Name} · {voice.Culture.Name}", Tag = voice.Name });
-            int russianIndex = voices.FindIndex(v => v.Culture.Name.StartsWith("ru", StringComparison.OrdinalIgnoreCase));
-            if (VoiceVoiceCombo.Items.Count > 0) VoiceVoiceCombo.SelectedIndex = Math.Max(0, russianIndex);
-            if (voices.Count == 0) VoiceStatus.Text = "В Windows не найдены установленные голоса синтеза речи.";
+                VoiceVoiceCombo.Items.Add(new ComboBoxItem { Content = voice.Name + " · русский", Tag = voice.Name });
+
+            if (VoiceVoiceCombo.Items.Count > 0) VoiceVoiceCombo.SelectedIndex = 0;
+            else VoiceStatus.Text = "В Windows нет установленного русского голоса. Английский голос вместо русского включаться не будет.";
         }
-        catch (Exception ex) { VoiceStatus.Text = "Не удалось загрузить список голосов: " + ex.Message; }
+        catch (Exception ex) { VoiceStatus.Text = "Не удалось загрузить список русских голосов: " + ex.Message; }
     }
 
     private void VoiceTest_Click(object sender, RoutedEventArgs e) =>
-        SpeakVoiceResponse("Привет. Я Джарвис. Готов к работе.", "Hello. I am Jarvis. Ready.");
+        SpeakVoiceResponse("Привет. Я Джарвис. Готов к работе.", "");
 
     private void SpeakVoiceResponse(string russianText, string englishText)
     {
@@ -358,32 +357,23 @@ public partial class MainWindow : Window
             _voiceSpeaker ??= new SpeechSynthesizer();
             var selected = VoiceVoiceCombo?.SelectedItem as ComboBoxItem;
             string? selectedName = selected?.Tag as string;
-            var voices = _voiceSpeaker.GetInstalledVoices()
-                .Where(v => v.Enabled)
+            var russianVoices = _voiceSpeaker.GetInstalledVoices()
+                .Where(v => v.Enabled && v.VoiceInfo.Culture.Name.StartsWith("ru", StringComparison.OrdinalIgnoreCase))
                 .Select(v => v.VoiceInfo)
                 .ToList();
-            var russianVoice = voices.FirstOrDefault(v => v.Culture.Name.StartsWith("ru", StringComparison.OrdinalIgnoreCase));
-            var englishVoice = voices.FirstOrDefault(v => v.Culture.Name.StartsWith("en", StringComparison.OrdinalIgnoreCase));
+
+            if (russianVoices.Count == 0)
+            {
+                VoiceStatus.Text += " Русский голос Windows не установлен; английская озвучка отключена.";
+                return;
+            }
+
+            string voiceName = russianVoices.FirstOrDefault(v => v.Name == selectedName)?.Name ?? russianVoices[0].Name;
             _voiceSpeaker.SpeakAsyncCancelAll();
+            _voiceSpeaker.SelectVoice(voiceName);
             _voiceSpeaker.Volume = 100;
-            _voiceSpeaker.Rate = -1;
-            if (!string.IsNullOrWhiteSpace(selectedName))
-            {
-                _voiceSpeaker.SelectVoice(selectedName);
-                bool isRussian = voices.Any(v => v.Name == selectedName && v.Culture.Name.StartsWith("ru", StringComparison.OrdinalIgnoreCase));
-                _voiceSpeaker.SpeakAsync(isRussian ? russianText : englishText);
-            }
-            else if (russianVoice != null)
-            {
-                _voiceSpeaker.SelectVoice(russianVoice.Name);
-                _voiceSpeaker.SpeakAsync(russianText);
-            }
-            else if (englishVoice != null)
-            {
-                _voiceSpeaker.SelectVoice(englishVoice.Name);
-                _voiceSpeaker.SpeakAsync(englishText);
-            }
-            else VoiceStatus.Text += " Голосовой ответ недоступен: в Windows не установлены русские или английские голоса.";
+            _voiceSpeaker.Rate = 0;
+            _voiceSpeaker.SpeakAsync(russianText);
         }
         catch (Exception ex) { VoiceStatus.Text += " Не удалось озвучить ответ: " + ex.Message; }
     }
@@ -585,9 +575,15 @@ public partial class MainWindow : Window
     {
         try
         {
-            string url = $"http://{_remote?.LocalAddress}:{RemoteControlServer.Port}";
+            if (_remote == null || _remote.LocalAddress == "IP не найден")
+            {
+                RemoteStatus.Text = "Не найден IP-адрес локальной сети. Подключи ПК к Wi-Fi или Ethernet и повтори.";
+                return;
+            }
+            string url = "http://" + _remote.LocalAddress + ":" + RemoteControlServer.Port;
+            string payload = System.Text.Json.JsonSerializer.Serialize(new { type = "nexus-remote", version = 1, url });
             using var generator = new QRCoder.QRCodeGenerator();
-            using var data = generator.CreateQrCode(url, QRCoder.QRCodeGenerator.ECCLevel.Q);
+            using var data = generator.CreateQrCode(payload, QRCoder.QRCodeGenerator.ECCLevel.Q);
             var qr = new QRCoder.PngByteQRCode(data);
             byte[] png = qr.GetGraphic(10);
             var bitmap = new BitmapImage();
@@ -949,98 +945,92 @@ public partial class MainWindow : Window
 
     private void LoadAppearance()
     {
-        try { if (File.Exists(_settingsFile)) { var s = System.Text.Json.JsonSerializer.Deserialize<AppearanceSettings>(File.ReadAllText(_settingsFile)); if (s != null) { ThemeCombo.SelectedIndex = Math.Clamp(s.Theme,0,3); EffectCombo.SelectedIndex = Math.Clamp(s.Effect,0,4); _wallpaperPath = s.WallpaperPath ?? ""; } } } catch { }
+        try
+        {
+            if (File.Exists(_settingsFile))
+            {
+                var settings = System.Text.Json.JsonSerializer.Deserialize<AppearanceSettings>(File.ReadAllText(_settingsFile));
+                _wallpaperPath = settings?.WallpaperPath ?? "";
+            }
+
+            if (_wallpaperPath.StartsWith("video:", StringComparison.OrdinalIgnoreCase) ||
+                _wallpaperPath.StartsWith("preset:", StringComparison.OrdinalIgnoreCase) ||
+                _wallpaperPath.StartsWith("motion:", StringComparison.OrdinalIgnoreCase))
+                _wallpaperPath = "";
+
+            if (!string.IsNullOrWhiteSpace(_wallpaperPath) && File.Exists(_wallpaperPath))
+            {
+                var image = ApplyDesktopWallpaper(_wallpaperPath);
+                WallpaperStatus.Text = "Текущие обои Windows: " + Path.GetFileName(_wallpaperPath) +
+                    " · " + image.PixelWidth + "×" + image.PixelHeight;
+            }
+            else if (!string.IsNullOrWhiteSpace(_wallpaperPath))
+            {
+                _wallpaperPath = "";
+                WallpaperStatus.Text = "Сохранённое изображение больше не найдено. Выбери его заново.";
+            }
+        }
+        catch (Exception ex)
+        {
+            WallpaperStatus.Text = "Не удалось восстановить обои: " + ex.Message;
+        }
+
         ApplyAppearance();
     }
+
     private void SaveAppearance_Click(object sender, RoutedEventArgs e)
     {
-        File.WriteAllText(_settingsFile, System.Text.Json.JsonSerializer.Serialize(new AppearanceSettings(ThemeCombo.SelectedIndex, EffectCombo.SelectedIndex, _wallpaperPath)));
-        ApplyAppearance(); AppearanceStatus.Text = "Настройки сохранены. Они останутся после перезапуска NEXUS.";
+        File.WriteAllText(_settingsFile, System.Text.Json.JsonSerializer.Serialize(
+            new AppearanceSettings(0, 0, _wallpaperPath)));
+        AppearanceStatus.Text = "Путь к изображению сохранён.";
     }
+
     private void ApplyAppearance()
     {
-        var palettes = new[] {
-            new[] { Color.FromRgb(108,74,200), Color.FromRgb(23,45,98), Color.FromRgb(53,26,87) },
-            new[] { Color.FromRgb(20,130,190), Color.FromRgb(18,53,100), Color.FromRgb(28,35,83) },
-            new[] { Color.FromRgb(28,145,112), Color.FromRgb(20,76,80), Color.FromRgb(22,42,62) },
-            new[] { Color.FromRgb(205,91,94), Color.FromRgb(104,49,112), Color.FromRgb(48,28,67) }
-        };
-        int t = Math.Clamp(ThemeCombo?.SelectedIndex ?? 0,0,3);
-        if (AmbientBackground.Background is LinearGradientBrush b && b.GradientStops.Count >= 3) for (int k=0;k<3;k++) b.GradientStops[k].Color=palettes[t][k];
-        int effect = Math.Clamp(EffectCombo?.SelectedIndex ?? 1,0,4);
-        EffectsCanvas.Visibility = effect == 0 || effect == 4 ? Visibility.Collapsed : Visibility.Visible;
-        foreach (var particle in _particles) ResetParticle(particle, true);
-        if (_wallpaperPath.StartsWith("video:", StringComparison.OrdinalIgnoreCase))
-        {
-            string videoPath = _wallpaperPath["video:".Length..];
-            WallpaperCanvas.Children.Clear();
-            WallpaperCanvas.Visibility = Visibility.Collapsed;
-            RootLayout.Background = new SolidColorBrush(Color.FromRgb(7, 8, 18));
-            if (File.Exists(videoPath))
-            {
-                WallpaperStatus.Text = $"Видеообои: {Path.GetFileName(videoPath)} · воспроизведение на рабочем столе через Lively Wallpaper.";
-                if (!string.Equals(_lastAppliedVideoWallpaper, videoPath, StringComparison.OrdinalIgnoreCase))
-                {
-                    if (TryApplyLivelyVideoWallpaper(videoPath, out string message))
-                    {
-                        _lastAppliedVideoWallpaper = videoPath;
-                        WallpaperStatus.Text = message;
-                    }
-                    else WallpaperStatus.Text = message;
-                }
-            }
-            else WallpaperStatus.Text = "Видео не найдено. Выбери файл заново.";
-        }
-        else if (_wallpaperPath.StartsWith("preset:", StringComparison.OrdinalIgnoreCase))
-        {
-            string style = _wallpaperPath["preset:".Length..];
-            string htmlPath = Path.Combine(AppContext.BaseDirectory, "Wallpapers", style + ".html");
-            WallpaperCanvas.Children.Clear();
-            WallpaperCanvas.Visibility = Visibility.Collapsed;
-            RootLayout.Background = new SolidColorBrush(Color.FromRgb(7, 8, 18));
-            if (File.Exists(htmlPath))
-            {
-                if (!string.Equals(_lastAppliedVideoWallpaper, htmlPath, StringComparison.OrdinalIgnoreCase))
-                {
-                    if (TryApplyLivelyVideoWallpaper(htmlPath, out string message))
-                    {
-                        _lastAppliedVideoWallpaper = htmlPath;
-                        WallpaperStatus.Text = message;
-                    }
-                    else WallpaperStatus.Text = message;
-                }
-            }
-            else WallpaperStatus.Text = "Файл анимированных обоев не найден в папке Wallpapers.";
-        }
-        else if (_wallpaperPath.StartsWith("motion:", StringComparison.OrdinalIgnoreCase))
-        {
-            string style = _wallpaperPath["motion:".Length..];
-            RootLayout.Background = new SolidColorBrush(Color.FromRgb(7, 8, 18));
-            BuildAnimatedWallpaper(style);
-            if (WallpaperStatus != null) WallpaperStatus.Text = "Анимация внутри NEXUS " + style.ToUpperInvariant() + " · 4K-ready.";
-        }
-        else if (!string.IsNullOrWhiteSpace(_wallpaperPath) && File.Exists(_wallpaperPath))
-        {
-            WallpaperCanvas.Children.Clear();
-            WallpaperCanvas.Visibility = Visibility.Collapsed;
-            try
-            {
-                var img = new BitmapImage(new Uri(_wallpaperPath));
-                RootLayout.Background = new ImageBrush(img) { Stretch = Stretch.UniformToFill, Opacity = 0.52 };
-                WallpaperStatus.Text = $"Выбрано: {Path.GetFileName(_wallpaperPath)} · {img.PixelWidth}×{img.PixelHeight}";
-            }
-            catch { RootLayout.Background = null; WallpaperStatus.Text = "Не удалось загрузить изображение. Выбери другое."; }
-        }
-        else
-        {
-            WallpaperCanvas.Children.Clear();
-            WallpaperCanvas.Visibility = Visibility.Collapsed;
-            RootLayout.Background = null;
-            if (WallpaperStatus != null) WallpaperStatus.Text = "Обои отключены.";
-        }
-        UpdatePreviewSelection();
-        _effectsTimer.Start();
+        RootLayout.Background = new SolidColorBrush(Color.FromRgb(9, 8, 18));
+        WallpaperCanvas.Children.Clear();
+        WallpaperCanvas.Visibility = Visibility.Collapsed;
+        EffectsCanvas.Visibility = Visibility.Collapsed;
+        if (string.IsNullOrWhiteSpace(_wallpaperPath) && WallpaperStatus != null)
+            WallpaperStatus.Text = "Выбери изображение — NEXUS сразу применит его к рабочему столу Windows.";
     }
+
+    private BitmapImage ApplyDesktopWallpaper(string sourcePath)
+    {
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.UriSource = new Uri(Path.GetFullPath(sourcePath), UriKind.Absolute);
+        image.EndInit();
+        image.Freeze();
+
+        string bitmapPath = Path.Combine(_dataDir, "desktop-wallpaper.bmp");
+        var encoder = new BmpBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using (var output = new FileStream(bitmapPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            encoder.Save(output);
+
+        if (!SetDesktopWallpaper(bitmapPath))
+            throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(),
+                "Windows не приняла выбранное изображение как фон рабочего стола.");
+
+        _wallpaperPath = bitmapPath;
+        return image;
+    }
+
+    private void OpenWindowsWallpaperSettings_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("ms-settings:personalization-background") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Не удалось открыть настройки фона Windows: " + ex.Message,
+                "NEXUS DESKTOP", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void BuildAnimatedWallpaper(string style)
     {
         if (WallpaperCanvas == null) return;
@@ -1201,17 +1191,32 @@ public partial class MainWindow : Window
     }
     private void ChooseWallpaper_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Title = "Выбери обои для NEXUS", Filter = "Изображения (*.jpg;*.jpeg;*.png;*.bmp)|*.jpg;*.jpeg;*.png;*.bmp", CheckFileExists = true };
+        var dialog = new OpenFileDialog
+        {
+            Title = "Выбери личное изображение для фона Windows",
+            Filter = "Изображения (*.jpg;*.jpeg;*.png;*.bmp)|*.jpg;*.jpeg;*.png;*.bmp",
+            CheckFileExists = true
+        };
         if (dialog.ShowDialog(this) != true) return;
+
         try
         {
-            CloseLivelyVideoWallpaper();
-            var image = new BitmapImage(new Uri(dialog.FileName)); _wallpaperPath = dialog.FileName; SetDesktopWallpaper(dialog.FileName);
-            WallpaperStatus.Text = $"Выбрано: {Path.GetFileName(_wallpaperPath)} · {image.PixelWidth}×{image.PixelHeight}" + (image.PixelWidth >= 3840 && image.PixelHeight >= 2160 ? " · 4K" : " · ниже 4K, но использовать можно");
-            ApplyAppearance();
+            var image = ApplyDesktopWallpaper(dialog.FileName);
+            File.WriteAllText(_settingsFile, System.Text.Json.JsonSerializer.Serialize(
+                new AppearanceSettings(0, 0, _wallpaperPath)));
+
+            string resolution = image.PixelWidth >= 3840 && image.PixelHeight >= 2160 ? "4K" : "обычное разрешение";
+            WallpaperStatus.Text = "Фон рабочего стола Windows изменён: " + Path.GetFileName(dialog.FileName) +
+                " · " + image.PixelWidth + "×" + image.PixelHeight + " · " + resolution;
+            StatusText.Text = "Обои Windows успешно применены.";
         }
-        catch (Exception ex) { MessageBox.Show(this, "Не удалось открыть изображение: " + ex.Message, "Обои", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception ex)
+        {
+            WallpaperStatus.Text = "Windows не смогла применить изображение: " + ex.Message;
+            MessageBox.Show(this, WallpaperStatus.Text, "Обои Windows", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
+
     private void ChooseVideoWallpaper_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog
@@ -1365,6 +1370,7 @@ public partial class MainWindow : Window
         public PreviewParticle(Canvas canvas, Ellipse shape, int effect, double x, double y, double speed, double drift) { Canvas=canvas; Shape=shape; Effect=effect; X=x; Y=y; Speed=speed; Drift=drift; }
     }
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
     private static extern bool SystemParametersInfo(uint action, uint parameter, string value, uint flags);
 
     private static bool SetDesktopWallpaper(string path) =>
