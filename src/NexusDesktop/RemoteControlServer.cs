@@ -54,11 +54,34 @@ public sealed class RemoteControlServer : IDisposable
     }
     public string PairingCode => _pin;
     public string LocalAddress => NetworkInterface.GetAllNetworkInterfaces()
-        .Where(n => n.OperationalStatus == OperationalStatus.Up)
-        .SelectMany(n => n.GetIPProperties().UnicastAddresses)
-        .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address))
-        .Select(a => a.Address).OrderByDescending(a => a.ToString().StartsWith("192.168.") || a.ToString().StartsWith("10."))
-        .Select(a => a.ToString()).FirstOrDefault() ?? "IP не найден";
+        .Where(n => n.OperationalStatus == OperationalStatus.Up &&
+            (n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ||
+             n.NetworkInterfaceType == NetworkInterfaceType.Ethernet ||
+             n.NetworkInterfaceType == NetworkInterfaceType.FastEthernetFx ||
+             n.NetworkInterfaceType == NetworkInterfaceType.FastEthernetT))
+        .SelectMany(n =>
+        {
+            var properties = n.GetIPProperties();
+            bool hasGateway = properties.GatewayAddresses.Any(g =>
+                g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
+            return properties.UnicastAddresses
+                .Where(a =>
+                {
+                    if (a.Address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(a.Address))
+                        return false;
+                    byte[] octets = a.Address.GetAddressBytes();
+                    if (octets[0] == 169 && octets[1] == 254) return false;
+                    bool privateAddress = octets[0] == 10 ||
+                        (octets[0] == 192 && octets[1] == 168) ||
+                        (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31);
+                    return privateAddress;
+                })
+                .Select(a => new { Address = a.Address, HasGateway = hasGateway, Type = n.NetworkInterfaceType });
+        })
+        .OrderByDescending(x => x.HasGateway)
+        .ThenBy(x => x.Type == NetworkInterfaceType.Wireless80211 ? 0 : 1)
+        .Select(x => x.Address.ToString())
+        .FirstOrDefault() ?? "IP не найден";
 
     public void Start() { _listener.Start(); _ = Task.Run(ListenLoop); _status("Пульт запущен"); }
     private async Task ListenLoop()
