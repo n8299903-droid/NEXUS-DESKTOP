@@ -73,6 +73,7 @@ public partial class MainWindow : Window
         catch (Exception ex) { RemoteStatus.Text = "Удалённый пульт не запущен: " + ex.Message; }
         ConfigureAutoStart();
         InitializeTrayIcon();
+        LoadAvailableVoices();
         await StartVoiceAssistantAsync();
     }
     protected override void OnClosed(EventArgs e)
@@ -326,20 +327,53 @@ public partial class MainWindow : Window
         }
     }
 
+    private void LoadAvailableVoices()
+    {
+        try
+        {
+            _voiceSpeaker ??= new SpeechSynthesizer();
+            VoiceVoiceCombo.Items.Clear();
+            var voices = _voiceSpeaker.GetInstalledVoices()
+                .Where(v => v.Enabled)
+                .Select(v => v.VoiceInfo)
+                .OrderByDescending(v => v.Culture.Name.StartsWith("ru", StringComparison.OrdinalIgnoreCase))
+                .ThenBy(v => v.Name)
+                .ToList();
+            foreach (var voice in voices)
+                VoiceVoiceCombo.Items.Add(new ComboBoxItem { Content = $"{voice.Name} · {voice.Culture.Name}", Tag = voice.Name });
+            int russianIndex = voices.FindIndex(v => v.Culture.Name.StartsWith("ru", StringComparison.OrdinalIgnoreCase));
+            if (VoiceVoiceCombo.Items.Count > 0) VoiceVoiceCombo.SelectedIndex = Math.Max(0, russianIndex);
+            if (voices.Count == 0) VoiceStatus.Text = "В Windows не найдены установленные голоса синтеза речи.";
+        }
+        catch (Exception ex) { VoiceStatus.Text = "Не удалось загрузить список голосов: " + ex.Message; }
+    }
+
+    private void VoiceTest_Click(object sender, RoutedEventArgs e) =>
+        SpeakVoiceResponse("Привет. Я Джарвис. Готов к работе.", "Hello. I am Jarvis. Ready.");
+
     private void SpeakVoiceResponse(string russianText, string englishText)
     {
         try
         {
             _voiceSpeaker ??= new SpeechSynthesizer();
+            var selected = VoiceVoiceCombo?.SelectedItem as ComboBoxItem;
+            string? selectedName = selected?.Tag as string;
             var voices = _voiceSpeaker.GetInstalledVoices()
                 .Where(v => v.Enabled)
                 .Select(v => v.VoiceInfo)
                 .ToList();
             var russianVoice = voices.FirstOrDefault(v => v.Culture.Name.StartsWith("ru", StringComparison.OrdinalIgnoreCase));
             var englishVoice = voices.FirstOrDefault(v => v.Culture.Name.StartsWith("en", StringComparison.OrdinalIgnoreCase));
-
             _voiceSpeaker.SpeakAsyncCancelAll();
-            if (russianVoice != null)
+            _voiceSpeaker.Volume = 100;
+            _voiceSpeaker.Rate = -1;
+            if (!string.IsNullOrWhiteSpace(selectedName))
+            {
+                _voiceSpeaker.SelectVoice(selectedName);
+                bool isRussian = voices.Any(v => v.Name == selectedName && v.Culture.Name.StartsWith("ru", StringComparison.OrdinalIgnoreCase));
+                _voiceSpeaker.SpeakAsync(isRussian ? russianText : englishText);
+            }
+            else if (russianVoice != null)
             {
                 _voiceSpeaker.SelectVoice(russianVoice.Name);
                 _voiceSpeaker.SpeakAsync(russianText);
@@ -349,15 +383,9 @@ public partial class MainWindow : Window
                 _voiceSpeaker.SelectVoice(englishVoice.Name);
                 _voiceSpeaker.SpeakAsync(englishText);
             }
-            else
-            {
-                VoiceStatus.Text += " Голосовой ответ недоступен: в Windows не установлены голоса русского или английского языка.";
-            }
+            else VoiceStatus.Text += " Голосовой ответ недоступен: в Windows не установлены русские или английские голоса.";
         }
-        catch (Exception ex)
-        {
-            VoiceStatus.Text += " Не удалось озвучить ответ: " + ex.Message;
-        }
+        catch (Exception ex) { VoiceStatus.Text += " Не удалось озвучить ответ: " + ex.Message; }
     }
 
     private string? FindVoiceLaunchTarget(string query)
