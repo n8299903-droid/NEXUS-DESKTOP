@@ -38,6 +38,11 @@ class MainActivity : ComponentActivity() {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
     }
 
+    override fun onDestroy() {
+        worker.shutdownNow()
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         scanLauncher = registerForActivityResult(ScanContract()) { result ->
@@ -204,7 +209,7 @@ class MainActivity : ComponentActivity() {
         status.text = "Загружаю список приложений…"
         worker.execute {
             try {
-                val arr = request("/apps", null, token).let { JSONArray(it.toString()) }
+                val arr = requestArray("/apps", token)
                 runOnUiThread {
                     status.text = "Подключено. Доступно программ: ${arr.length()}"
                     appsContainer.removeAllViews()
