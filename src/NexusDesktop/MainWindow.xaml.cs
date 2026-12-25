@@ -193,7 +193,7 @@ public partial class MainWindow : Window
 
     private void ShowPage(string title, string subtitle, StackPanel page)
     {
-        OverviewPage.Visibility = MonitorPage.Visibility = MaintenancePage.Visibility = SecurityPage.Visibility = StartupPage.Visibility = ProcessesPage.Visibility = NotesPage.Visibility = MusicPage.Visibility = RemotePage.Visibility = VoicePage.Visibility = SettingsPage.Visibility = Visibility.Collapsed;
+        OverviewPage.Visibility = MonitorPage.Visibility = MaintenancePage.Visibility = SecurityPage.Visibility = StartupPage.Visibility = ProcessesPage.Visibility = NotesPage.Visibility = MusicPage.Visibility = RemotePage.Visibility = VoicePage.Visibility = SettingsPage.Visibility = NetworkPage.Visibility = DiagnosticsPage.Visibility = QuickActionsPage.Visibility = Visibility.Collapsed;
         page.Opacity = 0;
         page.Visibility = Visibility.Visible;
         PageTitle.Text = title;
@@ -204,9 +204,12 @@ public partial class MainWindow : Window
                      page == SecurityPage ? NavSecurityButton :
                      page == StartupPage ? NavStartupButton :
                      page == ProcessesPage ? NavProcessesButton :
+                     page == NetworkPage ? NavNetworkButton :
+                     page == DiagnosticsPage ? NavDiagnosticsButton :
+                     page == QuickActionsPage ? NavQuickActionsButton :
                      page == NotesPage ? NavNotesButton :
                      page == MusicPage ? NavMusicButton : page == VoicePage ? NavVoiceButton : page == SettingsPage ? NavSettingsButton : NavRemoteButton;
-        foreach (var button in new[] { NavOverviewButton, NavMonitorButton, NavMaintenanceButton, NavSecurityButton, NavStartupButton, NavProcessesButton, NavNotesButton, NavMusicButton, NavRemoteButton, NavVoiceButton, NavSettingsButton })
+        foreach (var button in new[] { NavOverviewButton, NavMonitorButton, NavMaintenanceButton, NavSecurityButton, NavStartupButton, NavProcessesButton, NavNetworkButton, NavDiagnosticsButton, NavQuickActionsButton, NavNotesButton, NavMusicButton, NavRemoteButton, NavVoiceButton, NavSettingsButton })
         {
             button.Background = button == active ? new SolidColorBrush(Color.FromRgb(58, 43, 82)) : Brushes.Transparent;
             button.Foreground = button == active ? Brushes.White : new SolidColorBrush(Color.FromRgb(205, 197, 220));
@@ -223,6 +226,55 @@ public partial class MainWindow : Window
     }
     private void NavStartup(object s, RoutedEventArgs e) { ShowPage("Автозагрузка", "Контролируй приложения, запускающиеся вместе с Windows.", StartupPage); LoadStartup(); }
     private void NavProcesses(object s, RoutedEventArgs e) { ShowPage("Процессы", "Смотри, что сейчас работает на компьютере.", ProcessesPage); LoadProcesses(); }
+    private void NavNetwork(object s, RoutedEventArgs e) { ShowPage("Сетевой центр", "Подключения, IP-адреса и задержка сети.", NetworkPage); _ = RefreshNetworkCenterAsync(); }
+    private void NavDiagnostics(object s, RoutedEventArgs e) { ShowPage("Диагностика ПК", "Сводка оборудования и состояния Windows.", DiagnosticsPage); RunDiagnostics_Click(this, new RoutedEventArgs()); }
+    private void NavQuickActions(object s, RoutedEventArgs e) => ShowPage("Быстрые действия", "Системные переключатели и настройки Windows.", QuickActionsPage);
+    private void OpenWifi_Click(object s, RoutedEventArgs e) => OpenSystemTarget("ms-settings:network-wifi", "Настройки Wi-Fi");
+    private void OpenProxy_Click(object s, RoutedEventArgs e) => OpenSystemTarget("ms-settings:network-proxy", "Настройки прокси");
+    private void OpenBluetooth_Click(object s, RoutedEventArgs e) => OpenSystemTarget("ms-settings:bluetooth", "Bluetooth");
+    private void OpenSound_Click(object s, RoutedEventArgs e) => OpenSystemTarget("ms-settings:sound", "Звук");
+    private void OpenDisplay_Click(object s, RoutedEventArgs e) => OpenSystemTarget("ms-settings:display", "Экран");
+    private void OpenPower_Click(object s, RoutedEventArgs e) => OpenSystemTarget("ms-settings:powersleep", "Питание");
+    private void OpenNotifications_Click(object s, RoutedEventArgs e) => OpenSystemTarget("ms-settings:notifications", "Уведомления");
+
+    private async void NetworkCenterRefresh_Click(object s, RoutedEventArgs e) => await RefreshNetworkCenterAsync();
+    private async Task RefreshNetworkCenterAsync()
+    {
+        NetworkInfoText.Text = "Собираю данные сетевых адаптеров…";
+        NetworkPingText.Text = "Проверяю задержку…";
+        try
+        {
+            var details = await Task.Run(() =>
+            {
+                var lines = new List<string>();
+                foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces().Where(a => a.OperationalStatus == OperationalStatus.Up && a.NetworkInterfaceType != NetworkInterfaceType.Loopback))
+                {
+                    var props = adapter.GetIPProperties();
+                    var addresses = props.UnicastAddresses.Where(a => a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork || a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6).Select(a => a.Address.ToString()).ToArray();
+                    lines.Add($"{adapter.Name} · {adapter.NetworkInterfaceType}\n{string.Join(" · ", addresses)}");
+                }
+                return lines.Count == 0 ? "Активные сетевые адаптеры не найдены." : string.Join("\n\n", lines);
+            });
+            NetworkInfoText.Text = details;
+            using var ping = new Ping();
+            var reply = await ping.SendPingAsync("1.1.1.1", 2500);
+            NetworkPingText.Text = reply.Status == IPStatus.Success ? $"Задержка до 1.1.1.1: {reply.RoundtripTime} мс." : "Ping не прошёл: " + reply.Status;
+        }
+        catch (Exception ex) { NetworkInfoText.Text = "Не удалось получить сетевые данные: " + ex.Message; NetworkPingText.Text = "Проверка завершилась ошибкой."; }
+    }
+
+    private void RunDiagnostics_Click(object s, RoutedEventArgs e)
+    {
+        try
+        {
+            var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
+            var ram = new Microsoft.VisualBasic.Devices.ComputerInfo();
+            string cpu = Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? "Не определён";
+            DiagnosticText.Text = $"Windows: {Environment.OSVersion}\nКомпьютер: {Environment.MachineName}\nПроцессор: {cpu}\nОЗУ: {FormatBytes((long)ram.TotalPhysicalMemory)}\nСистемный диск: {FormatBytes(drive.AvailableFreeSpace)} свободно из {FormatBytes(drive.TotalSize)}\n64-разрядная система: {Environment.Is64BitOperatingSystem}";
+        }
+        catch (Exception ex) { DiagnosticText.Text = "Диагностика не завершена: " + ex.Message; }
+    }
+
     private void NavNotes(object s, RoutedEventArgs e) => ShowPage("Заметки и задачи", "Твои записи хранятся локально.", NotesPage);
     private void NavMusic(object s, RoutedEventArgs e) => ShowPage("Spide", "Поиск и управление установленным приложением Spide.", MusicPage);
     private void NavSettings(object s, RoutedEventArgs e) => ShowPage("Обои Windows", "Выбери своё изображение — оно станет фоном рабочего стола.", SettingsPage);
@@ -899,18 +951,14 @@ public partial class MainWindow : Window
 
     private void LoadProcesses()
     {
-        var visible = GetVisibleWindows();
-        _processes = visible.Select(w =>
+        _processes = Process.GetProcesses().Select(p =>
         {
-            try
-            {
-                using var p = Process.GetProcessById(w.ProcessId);
-                return new ProcessInfo(p.Id, p.ProcessName, p.WorkingSet64, w.Title);
-            }
+            try { return new ProcessInfo(p.Id, p.ProcessName, p.WorkingSet64, p.MainWindowTitle ?? "Фоновый процесс"); }
             catch { return null; }
+            finally { p.Dispose(); }
         }).Where(p => p != null).Cast<ProcessInfo>()
-         .GroupBy(p => p.Id).Select(g => g.First())
-         .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+          .GroupBy(p => p.Id).Select(g => g.First())
+          .OrderByDescending(p => p.Memory).ToList();
         DisplayProcesses();
     }
 
@@ -939,7 +987,7 @@ public partial class MainWindow : Window
         var q = ProcessSearch.Text.Trim();
         ProcessList.ItemsSource = _processes
             .Where(p => p.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || p.WindowTitle.Contains(q, StringComparison.OrdinalIgnoreCase))
-            .Select(p => $"{p.WindowTitle}   ·   {p.Name}.exe   ·   PID {p.Id}   ·   {FormatBytes(p.Memory)}").ToList();
+            .Select(p => $"{(string.IsNullOrWhiteSpace(p.WindowTitle) ? "Фоновая задача" : p.WindowTitle)}   ·   {p.Name}.exe   ·   PID {p.Id}   ·   RAM {FormatBytes(p.Memory)}").ToList();
     }
 
     private void RefreshProcesses_Click(object sender, RoutedEventArgs e) => LoadProcesses();
@@ -965,7 +1013,16 @@ public partial class MainWindow : Window
         var item = _processes.FirstOrDefault(p => p.Id == selectedPid);
         if (item == null) return;
         if (MessageBox.Show($"Завершить процесс {item.Name} (PID {item.Id})? Несохранённые данные приложения могут быть потеряны.", "Подтверждение", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-        try { Process.GetProcessById(item.Id).Kill(); LoadProcesses(); } catch (Exception ex) { MessageBox.Show($"Не удалось завершить процесс: {ex.Message}"); }
+        try
+        {
+            string[] protectedNames = { "system", "registry", "smss", "csrss", "wininit", "services", "lsass", "winlogon", "svchost", "dwm", "explorer", "fontdrvhost", "sihost" };
+            if (item.Id <= 4 || item.Id == Environment.ProcessId || protectedNames.Contains(item.Name, StringComparer.OrdinalIgnoreCase))
+            { MessageBox.Show(this, "Этот системный процесс защищён от завершения через NEXUS.", "Защита процесса", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+            using var process = Process.GetProcessById(item.Id);
+            process.Kill();
+            LoadProcesses();
+        }
+        catch (Exception ex) { MessageBox.Show($"Не удалось завершить процесс: {ex.Message}"); }
     }
 
     private void OpenTaskManager_Click(object sender, RoutedEventArgs e)
@@ -1119,6 +1176,13 @@ public partial class MainWindow : Window
         ApplyAppearance();
     }
 
+    private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || ThemeCombo == null) return;
+        ApplyAppearance();
+        SaveAppearanceSettings();
+    }
+
     private void SaveAppearance_Click(object sender, RoutedEventArgs e)
     {
         SaveAppearanceSettings();
@@ -1144,6 +1208,17 @@ public partial class MainWindow : Window
         int theme = Math.Clamp(ThemeCombo?.SelectedIndex ?? 0, 0, 3);
         if (AmbientBackground?.Background is LinearGradientBrush ambient && ambient.GradientStops.Count >= 3)
             for (int i = 0; i < 3; i++) ambient.GradientStops[i].Color = palettes[theme][i];
+        var accent = palettes[theme][0];
+        var accentBrush = new SolidColorBrush(accent);
+        Background = new SolidColorBrush(theme == 1 ? Color.FromRgb(7, 14, 25) : theme == 2 ? Color.FromRgb(7, 18, 17) : theme == 3 ? Color.FromRgb(22, 10, 18) : Color.FromRgb(9, 8, 18));
+        if (SidebarPanel != null)
+        {
+            SidebarPanel.Background = new SolidColorBrush(theme == 1 ? Color.FromRgb(8, 18, 31) : theme == 2 ? Color.FromRgb(8, 22, 20) : theme == 3 ? Color.FromRgb(27, 13, 23) : Color.FromRgb(16, 13, 28));
+            SidebarPanel.BorderBrush = new SolidColorBrush(Color.FromArgb(150, accent.R, accent.G, accent.B));
+        }
+        foreach (var button in new[] { NavOverviewButton, NavMonitorButton, NavMaintenanceButton, NavSecurityButton, NavStartupButton, NavProcessesButton, NavNetworkButton, NavDiagnosticsButton, NavQuickActionsButton, NavNotesButton, NavMusicButton, NavRemoteButton, NavVoiceButton, NavSettingsButton })
+            if (button != null && button.Background is SolidColorBrush current && current.Color != Colors.Transparent && button != NavOverviewButton)
+                button.BorderBrush = new SolidColorBrush(Color.FromArgb(120, accent.R, accent.G, accent.B));
 
         int effect = Math.Clamp(EffectCombo?.SelectedIndex ?? 1, 0, 4);
         EffectsCanvas.Visibility = effect == 0 || effect == 4 ? Visibility.Collapsed : Visibility.Visible;
@@ -1163,6 +1238,20 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(_wallpaperPath) && WallpaperStatus != null &&
             string.IsNullOrWhiteSpace(WallpaperStatus.Text))
             WallpaperStatus.Text = "Выбери готовые 4K-обои или своё изображение.";
+    }
+
+    private static Task<T> RunStaAsync<T>(Func<T> action)
+    {
+        var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try { completion.SetResult(action()); }
+            catch (Exception ex) { completion.SetException(ex); }
+        });
+        thread.IsBackground = true;
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return completion.Task;
     }
 
     private BitmapImage ApplyDesktopWallpaper(string sourcePath)
@@ -1438,7 +1527,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ApplyBuiltInWallpaper_Click(object sender, RoutedEventArgs e)
+    private async void ApplyBuiltInWallpaper_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button button || button.Tag is not string preset) return;
 
@@ -1451,8 +1540,11 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(folder);
             string imagePath = Path.Combine(folder, preset + "-4k.bmp");
 
-            RenderBuiltInWallpaper(preset, imagePath, 3840, 2160);
-            var image = ApplyDesktopWallpaper(imagePath);
+            var image = await RunStaAsync(() =>
+            {
+                RenderBuiltInWallpaper(preset, imagePath, 3840, 2160);
+                return ApplyDesktopWallpaper(imagePath);
+            });
 
             _activeAnimatedScene = preset;
             ApplyAppearance();
@@ -1666,7 +1758,7 @@ public partial class MainWindow : Window
             if (child is Border border && border.Tag is int effect)
             { border.BorderBrush = effect == EffectCombo.SelectedIndex ? new SolidColorBrush(Color.FromRgb(177,139,255)) : new SolidColorBrush(Color.FromRgb(58,48,78)); border.BorderThickness = effect == EffectCombo.SelectedIndex ? new Thickness(2) : new Thickness(1); }
     }
-    private void ChooseWallpaper_Click(object sender, RoutedEventArgs e)
+    private async void ChooseWallpaper_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog
         {
@@ -1678,7 +1770,7 @@ public partial class MainWindow : Window
 
         try
         {
-            var image = ApplyDesktopWallpaper(dialog.FileName);
+            var image = await RunStaAsync(() => ApplyDesktopWallpaper(dialog.FileName));
             SaveAppearanceSettings();
 
             string resolution = image.PixelWidth >= 3840 && image.PixelHeight >= 2160 ? "4K" : "обычное разрешение";

@@ -1,12 +1,12 @@
-<Window x:Class="NexusDesktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="NEXUS DESKTOP" Height="820" Width="1380" MinHeight="700" MinWidth="1120" WindowStartupLocation="CenterScreen" Background="#090812" Foreground="#F7F4FF" FontFamily="Segoe UI" Loaded="Window_Loaded" Closing="Window_Closing">
+<Window x:Class="NexusDesktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="NEXUS DESKTOP" Height="900" Width="1500" MinHeight="760" MinWidth="1200" WindowStartupLocation="CenterScreen" Background="#090812" Foreground="#F7F4FF" FontFamily="Segoe UI" FontSize="14" Loaded="Window_Loaded" Closing="Window_Closing">
  <Window.Resources>
   <Style TargetType="{x:Type Button}">
    <Setter Property="Foreground" Value="#F7F4FF"/>
    <Setter Property="Background" Value="#302447"/>
    <Setter Property="BorderBrush" Value="#51416D"/>
    <Setter Property="BorderThickness" Value="1"/>
-   <Setter Property="Padding" Value="13,9"/>
-   <Setter Property="FontSize" Value="12"/>
+   <Setter Property="Padding" Value="15,11"/>
+   <Setter Property="FontSize" Value="13"/>
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="Template">
@@ -40,14 +40,14 @@
   </Style>
  </Window.Resources>
  <Grid x:Name="RootLayout">
-  <Grid.ColumnDefinitions><ColumnDefinition Width="238"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+  <Grid.ColumnDefinitions><ColumnDefinition Width="258"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
   <Border x:Name="AmbientBackground" Grid.ColumnSpan="2" IsHitTestVisible="False" Opacity="0.13">
    <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#6C4AC8" Offset="0"/><GradientStop Color="#172D62" Offset="0.48"/><GradientStop Color="#351A57" Offset="1"/><LinearGradientBrush.RelativeTransform><TranslateTransform x:Name="AmbientShift"/></LinearGradientBrush.RelativeTransform></LinearGradientBrush></Border.Background>
    <Border.Triggers><EventTrigger RoutedEvent="Loaded"><BeginStoryboard><Storyboard RepeatBehavior="Forever"><DoubleAnimation Storyboard.TargetName="AmbientShift" Storyboard.TargetProperty="X" From="-0.35" To="0.35" Duration="0:0:18" AutoReverse="True"/><DoubleAnimation Storyboard.TargetProperty="Opacity" From="0.07" To="0.19" Duration="0:0:7" AutoReverse="True" RepeatBehavior="Forever"/></Storyboard></BeginStoryboard></EventTrigger></Border.Triggers>
   </Border>
   <Canvas x:Name="WallpaperCanvas" Grid.ColumnSpan="2" Panel.ZIndex="0" IsHitTestVisible="False" ClipToBounds="True" SizeChanged="WallpaperCanvas_SizeChanged"/>
   <Canvas x:Name="EffectsCanvas" Grid.ColumnSpan="2" Panel.ZIndex="1" IsHitTestVisible="False" ClipToBounds="True"/>
-  <Border Grid.Column="0" Panel.ZIndex="2" Background="#100D1C" BorderBrush="#272039" BorderThickness="0,0,1,0">
+  <Border x:Name="SidebarPanel" Grid.Column="0" Panel.ZIndex="2" Background="#100D1C" BorderBrush="#272039" BorderThickness="0,0,1,0">
    <DockPanel Margin="18">
     <StackPanel DockPanel.Dock="Top">
      <StackPanel Orientation="Horizontal" Margin="4,12,0,34"><Border Width="38" Height="38" CornerRadius="12" Background="#7253C7"><TextBlock Text="N" FontSize="25" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel Margin="11,0,0,0" VerticalAlignment="Center"><TextBlock Text="NEXUS" FontSize="19" FontWeight="Bold"/><TextBlock Text="DESKTOP" FontSize="10" Foreground="#A79ABD"/></StackPanel></StackPanel>
@@ -57,8 +57,11 @@
      <Button x:Name="NavMaintenanceButton" Content="⚙   Обслуживание" HorizontalContentAlignment="Left" Background="Transparent" Click="NavMaintenance" Margin="0,2"/>
      <Button x:Name="NavSecurityButton" Content="🛡   Безопасность" HorizontalContentAlignment="Left" Background="Transparent" Click="NavSecurity" Margin="0,2"/>
      <Button x:Name="NavStartupButton" Content="◉   Автозагрузка" Visibility="Collapsed" HorizontalContentAlignment="Left" Background="Transparent" Click="NavStartup" Margin="0,2"/>
-     <Button x:Name="NavProcessesButton" Content="▤   Процессы" Visibility="Collapsed" HorizontalContentAlignment="Left" Background="Transparent" Click="NavProcesses" Margin="0,2"/>
+     <Button x:Name="NavProcessesButton" Content="▤   Процессы" Visibility="Visible" HorizontalContentAlignment="Left" Background="Transparent" Click="NavProcesses" Margin="0,2"/>
      <Button x:Name="NavNotesButton" Content="✎   Заметки и задачи" Visibility="Collapsed" HorizontalContentAlignment="Left" Background="Transparent" Click="NavNotes" Margin="0,2"/>
+     <Button x:Name="NavNetworkButton" Content="⌁   Сеть" HorizontalContentAlignment="Left" Background="Transparent" Click="NavNetwork" Margin="0,2"/>
+     <Button x:Name="NavDiagnosticsButton" Content="⌕   Диагностика" HorizontalContentAlignment="Left" Background="Transparent" Click="NavDiagnostics" Margin="0,2"/>
+     <Button x:Name="NavQuickActionsButton" Content="⚡   Быстрые действия" HorizontalContentAlignment="Left" Background="Transparent" Click="NavQuickActions" Margin="0,2"/>
      <Button x:Name="NavMusicButton" Content="♫   Музыка" HorizontalContentAlignment="Left" Background="Transparent" Click="NavMusic" Margin="0,2"/>
      <Button x:Name="NavRemoteButton" Content="⌁   Панель администратора" HorizontalContentAlignment="Left" Background="Transparent" Click="NavRemote" Margin="0,2"/>
      <Button x:Name="NavVoiceButton" Content="🎙   Голос" HorizontalContentAlignment="Left" Background="Transparent" Click="NavVoice" Margin="0,2"/>
@@ -87,7 +90,38 @@
     <StackPanel x:Name="MonitorPage" Visibility="Collapsed"><Border Background="#D9171426" CornerRadius="16" Padding="20"><StackPanel><TextBlock Text="Ресурсы компьютера" FontSize="18" FontWeight="SemiBold"/><TextBlock Text="Показатели обновляются автоматически." Foreground="#928AA2" Margin="0,5,0,18"/><TextBlock Text="Процессор" Foreground="#BFB6D0"/><ProgressBar x:Name="CpuBar" Height="12" Margin="0,7,0,17" Maximum="100" Foreground="#A17BFF" Background="#302941"/><TextBlock Text="Оперативная память" Foreground="#BFB6D0"/><ProgressBar x:Name="RamBar" Height="12" Margin="0,7,0,17" Maximum="100" Foreground="#7CBAFF" Background="#302941"/><TextBlock Text="Системный диск" Foreground="#BFB6D0"/><ProgressBar x:Name="DiskBar" Height="12" Margin="0,7,0,10" Maximum="100" Foreground="#69D6B2" Background="#302941"/><TextBlock x:Name="MonitorDetails" Foreground="#928AA2" Margin="0,12,0,0"/></StackPanel></Border></StackPanel>
     <StackPanel x:Name="MaintenancePage" Visibility="Collapsed"><Border Background="#D9171426" CornerRadius="16" Padding="22"><StackPanel><TextBlock Text="Обслуживание Windows" FontSize="18" FontWeight="SemiBold"/><TextBlock Text="Безопасные инструменты. Перед удалением показывается объём и запрашивается подтверждение." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,7,0,18"/><Border Background="#211B32" BorderBrush="#4B3A67" BorderThickness="1" CornerRadius="14" Padding="16" Margin="0,0,0,16"><StackPanel><TextBlock Text="БЫСТРАЯ ОЧИСТКА" Foreground="#C5A8FF" FontWeight="Bold" FontSize="11"/><TextBlock Text="Освободи место от временных файлов" FontSize="16" FontWeight="SemiBold" Margin="0,6,0,5"/><TextBlock Text="Сначала покажем примерный объём и запросим подтверждение. Загрузки, документы и корзина не затрагиваются." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,12"/><Button Content="Очистить все временные файлы пользователя" HorizontalAlignment="Left" Click="Cleanup_Click" Background="#7453C6"/><TextBlock x:Name="CleanupResult" Foreground="#AFA5C5" Margin="0,12,0,0" TextWrapping="Wrap"/></StackPanel></Border><Border Background="#211B32" CornerRadius="14" Padding="16" Margin="0,18,0,0"><StackPanel><TextBlock Text="ДИАГНОСТИКА СЕТИ" Foreground="#C5A8FF" FontWeight="SemiBold"/><TextBlock Text="Проверка DNS и доступности интернета без изменения системных настроек." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,5,0,12"/><Button Content="Проверить подключение" HorizontalAlignment="Left" Click="NetworkDiagnostics_Click" Background="#7453C6"/><TextBlock x:Name="NetworkDiagnosticsResult" Text="Проверка ещё не запускалась." Foreground="#AFA5C5" TextWrapping="Wrap" Margin="0,10,0,0"/></StackPanel></Border><TextBlock Text="Очистка затрагивает только временные файлы текущего пользователя. Корзина, загрузки и системные файлы не трогаются." Foreground="#777087" FontSize="11" TextWrapping="Wrap" Margin="0,18,0,0"/></StackPanel></Border></StackPanel>
     <StackPanel x:Name="StartupPage" Visibility="Collapsed"><Border Background="#D9171426" CornerRadius="16" Padding="20"><StackPanel><TextBlock Text="Программы, запускаемые вместе с Windows" FontSize="18" FontWeight="SemiBold"/><TextBlock Text="NEXUS определяет EXE из папок автозагрузки и записей реестра, включая фактический путь к программе." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,5,0,12"/><WrapPanel Margin="0,0,0,12"><Button Content="↻  Найти программы автозагрузки" HorizontalAlignment="Left" Click="LoadStartup" Margin="0,0,8,8"/><Button Content="▶  Запустить выбранное" Background="#7453C6" Click="LaunchStartup_Click" Margin="0,0,8,8"/><Button Content="Открыть расположение" Click="OpenStartupLocation_Click" Margin="0,0,8,8"/></WrapPanel><TextBlock Text="БЫСТРЫЙ ЗАПУСК — избранные приложения" Foreground="#C5A8FF" FontWeight="SemiBold" Margin="0,0,0,8"/><ListBox x:Name="StartupList" Height="390" FontFamily="Consolas" FontSize="11" MouseDoubleClick="StartupList_MouseDoubleClick"/></StackPanel></Border></StackPanel>
-    <StackPanel x:Name="ProcessesPage" Visibility="Collapsed"><Border Background="#D9171426" CornerRadius="16" Padding="20"><StackPanel><TextBlock Text="Открытые приложения и процессы" FontSize="18" FontWeight="SemiBold"/><TextBlock Text="Сначала показаны приложения с видимыми окнами — то, что обычно находится на панели задач." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,5,0,12"/><DockPanel Margin="0,0,0,10"><TextBox x:Name="ProcessSearch" TextChanged="ProcessSearch_Changed" ToolTip="Поиск приложения или процесса" /><Button Content="↻ Обновить" Click="RefreshProcesses_Click" Margin="8,0,0,0"/></DockPanel><ListBox x:Name="ProcessList" Height="400"/><Button Content="Завершить выбранное приложение" HorizontalAlignment="Left" Background="#633B55" Margin="0,12,0,0" Click="KillProcess_Click"/></StackPanel></Border></StackPanel>
+    <StackPanel x:Name="ProcessesPage" Visibility="Collapsed"><Border Background="#D9171426" CornerRadius="16" Padding="20"><StackPanel><TextBlock Text="Открытые приложения и процессы" FontSize="18" FontWeight="SemiBold"/><TextBlock Text="Сначала показаны приложения с видимыми окнами — то, что обычно находится на панели задач." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,5,0,12"/><DockPanel Margin="0,0,0,10"><TextBox x:Name="ProcessSearch" TextChanged="ProcessSearch_Changed" ToolTip="Поиск приложения или процесса" /><Button Content="↻ Обновить" Click="RefreshProcesses_Click" Margin="8,0,0,0"/></DockPanel><TextBlock Text="ПРИЛОЖЕНИЯ И ФОНОВЫЕ ПРОЦЕССЫ" Foreground="#C5A8FF" FontWeight="SemiBold" Margin="0,0,0,8"/><ListBox x:Name="ProcessList" Height="470" FontSize="13" FontFamily="Segoe UI"/><Button Content="Завершить выбранное приложение" HorizontalAlignment="Left" Background="#633B55" Margin="0,12,0,0" Click="KillProcess_Click"/></StackPanel></Border></StackPanel>
+    <StackPanel x:Name="NetworkPage" Visibility="Collapsed">
+     <Border Background="#D9171426" CornerRadius="18" Padding="24" Margin="0,0,0,16">
+      <StackPanel>
+       <TextBlock Text="NEXUS NETWORK" Foreground="#B69AFF" FontSize="11" FontWeight="Bold"/>
+       <TextBlock Text="Сетевой центр" FontSize="23" FontWeight="SemiBold" Margin="0,7,0,5"/>
+       <TextBlock Text="Состояние адаптеров, IP-адреса и задержка соединения." Foreground="#928AA2" Margin="0,0,0,16"/>
+       <WrapPanel><Button Content="↻ Обновить данные" Click="NetworkCenterRefresh_Click" Background="#7453C6" Margin="0,0,8,10"/><Button Content="Настройки Wi-Fi" Click="OpenWifi_Click" Margin="0,0,8,10"/><Button Content="Настройки прокси" Click="OpenProxy_Click" Margin="0,0,8,10"/></WrapPanel>
+       <Border Background="#211B32" CornerRadius="12" Padding="16"><StackPanel><TextBlock Text="ПОДКЛЮЧЕНИЕ" Foreground="#C5A8FF" FontWeight="SemiBold"/><TextBlock x:Name="NetworkInfoText" Text="Нажми «Обновить данные»." TextWrapping="Wrap" Foreground="#E8E2F2" Margin="0,8,0,0"/><TextBlock x:Name="NetworkPingText" Text="Ping ещё не проверялся." Foreground="#AAA1BC" Margin="0,8,0,0"/></StackPanel></Border>
+      </StackPanel>
+     </Border>
+    </StackPanel>
+    <StackPanel x:Name="DiagnosticsPage" Visibility="Collapsed">
+     <Border Background="#D9171426" CornerRadius="18" Padding="24">
+      <StackPanel><TextBlock Text="NEXUS DIAGNOSTICS" Foreground="#B69AFF" FontSize="11" FontWeight="Bold"/><TextBlock Text="Диагностика компьютера" FontSize="23" FontWeight="SemiBold" Margin="0,7,0,5"/><TextBlock Text="Сводка оборудования и быстрый доступ к системным средствам проверки." Foreground="#928AA2" Margin="0,0,0,16"/><WrapPanel><Button Content="Проверить систему" Click="RunDiagnostics_Click" Background="#7453C6" Margin="0,0,8,8"/><Button Content="Диспетчер устройств" Click="OpenDeviceManager_Click" Margin="0,0,8,8"/><Button Content="Центр обновления" Click="OpenWindowsUpdate_Click" Margin="0,0,8,8"/></WrapPanel><Border Background="#211B32" CornerRadius="12" Padding="16"><TextBlock x:Name="DiagnosticText" Text="Нажми «Проверить систему»." TextWrapping="Wrap" Foreground="#E8E2F2"/></Border></StackPanel>
+     </Border>
+    </StackPanel>
+    <StackPanel x:Name="QuickActionsPage" Visibility="Collapsed">
+     <Border Background="#D9171426" CornerRadius="18" Padding="24">
+      <StackPanel><TextBlock Text="NEXUS QUICK CONTROL" Foreground="#B69AFF" FontSize="11" FontWeight="Bold"/><TextBlock Text="Быстрые действия" FontSize="23" FontWeight="SemiBold" Margin="0,7,0,5"/><TextBlock Text="Открывай нужные системные панели Windows одним нажатием." Foreground="#928AA2" Margin="0,0,0,18"/>
+       <UniformGrid Columns="2">
+        <Button Content="◉  Wi-Fi и сеть" Click="OpenWifi_Click" Margin="0,0,10,10" MinHeight="58"/>
+        <Button Content="⌁  Bluetooth" Click="OpenBluetooth_Click" Margin="0,0,0,10" MinHeight="58"/>
+        <Button Content="♫  Звук" Click="OpenSound_Click" Margin="0,0,10,10" MinHeight="58"/>
+        <Button Content="☼  Экран и яркость" Click="OpenDisplay_Click" Margin="0,0,0,10" MinHeight="58"/>
+        <Button Content="⚡  Питание" Click="OpenPower_Click" Margin="0,0,10,10" MinHeight="58"/>
+        <Button Content="▣  Уведомления" Click="OpenNotifications_Click" Margin="0,0,0,10" MinHeight="58"/>
+       </UniformGrid>
+       <TextBlock Text="NEXUS открывает штатные настройки Windows. Изменения применяются средствами самой системы." Foreground="#777087" TextWrapping="Wrap" Margin="0,10,0,0"/>
+      </StackPanel>
+     </Border>
+    </StackPanel>
     <StackPanel x:Name="RemotePage" Visibility="Collapsed">
      <Border Background="#D9171426" CornerRadius="18" Padding="22" Margin="0,0,0,16">
       <StackPanel>
@@ -208,7 +242,7 @@
         <TextBlock Text="Готовые 4K-фоны создаются прямо на компьютере и устанавливаются как настоящие обои Windows. Одновременно в самом NEXUS работают анимированные световые ленты и эффекты." Foreground="#928AA2" TextWrapping="Wrap" Margin="0,0,0,18"/>
 
         <TextBlock Text="ЦВЕТОВАЯ ТЕМА NEXUS" Foreground="#C5A8FF" FontWeight="SemiBold" Margin="0,0,0,7"/>
-        <ComboBox x:Name="ThemeCombo" SelectedIndex="0" Margin="0,0,0,18" Padding="9">
+        <ComboBox x:Name="ThemeCombo" SelectedIndex="0" Margin="0,0,0,18" Padding="9" SelectionChanged="ThemeCombo_SelectionChanged">
          <ComboBoxItem Content="Аметист"/>
          <ComboBoxItem Content="Океан"/>
          <ComboBoxItem Content="Изумруд"/>
