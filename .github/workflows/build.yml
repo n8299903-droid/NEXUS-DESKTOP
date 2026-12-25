@@ -2,6 +2,8 @@ name: Build NEXUS DESKTOP
 on:
   push:
     branches: [ main, nexus-control-center ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 permissions:
   contents: read
